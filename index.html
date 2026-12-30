@@ -21,6 +21,28 @@
             --text-muted: #a39581;
         }
 
+        #world-grid {
+  width: 100%;
+  max-width: none;
+  min-width: 420px;
+}
+#world-grid > button,
+#world-grid > div {
+  aspect-ratio: 1 / 1;
+  min-height: 40px;
+  font-size: 11px;
+}
+@media (min-width: 640px) {
+  #world-grid {
+    min-width: 0;
+  }
+  #world-grid > button,
+  #world-grid > div {
+    min-height: 54px;
+    font-size: 13px;
+  }
+}
+        
         body {
             background-color: var(--bg-dark);
             color: var(--text-parchment);
@@ -283,6 +305,14 @@
 
                     <!-- ONGLET 2 : BANQUE & PUITS -->
                     <div id="view-bank" class="hidden space-y-4">
+                        <div class="flex flex-wrap gap-2 mt-3">
+  <button type="button" onclick="window.takeBagWater()" class="px-3 py-1.5 rounded bg-sky-900/70 border border-sky-500 text-sky-100 text-xs font-bold">
+    🎒 Sac : +1 Eau
+  </button>
+  <button type="button" onclick="window.takeBagFood()" class="px-3 py-1.5 rounded bg-amber-900/70 border border-amber-500 text-amber-100 text-xs font-bold">
+    🎒 Sac : +1 Ration
+  </button>
+</div>
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#5c4033]/60 pb-3">
                             <div>
                                 <h2 class="text-lg font-bold text-amber-200">Banque Partagée & Puits</h2>
@@ -320,7 +350,9 @@
                         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                             <!-- Grille 10x10 -->
                             <div class="md:col-span-8">
-                                <div id="world-grid" class="grid grid-cols-10 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033] max-w-md mx-auto">
+                                <div class="overflow-x-auto pb-1">
+  <div id="world-grid" class="grid grid-cols-10 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033]"></div>
+</div>
                                     <!-- Injecté par JS -->
                                 </div>
                             </div>
@@ -881,38 +913,101 @@ window.history.replaceState({}, '', url);
         }
 
         window.consumeWater = async () => {
-            const me = getMe();
-            if (!me || !townData || me.status === 'Mort') return;
-            if (me.drankToday) return showToast('Vous avez déjà bu aujourd\'hui !', 'danger');
-            if ((townData.bank.eau || 0) <= 0) return showToast('Plus d\'eau en banque !', 'danger');
-            const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
-            await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: Math.min(8, me.pa + 6), drankToday: true });
-            playSound('scavenge');
-            showToast('Eau consommée (+6 PA) !', 'success');
-        };
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  const inTown = me.x === 4 && me.y === 4;
+
+  if (!inTown) {
+    if ((me.bagWater || 0) <= 0) {
+      return showToast('Plus d\'eau dans votre sac ! Rentrez en ville.', 'danger');
+    }
+    await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+      bagWater: (me.bagWater || 0) - 1,
+      pa: Math.min(8, me.pa + 6)
+    });
+    playSound('scavenge');
+    return showToast('Eau du sac consommée (+6 PA) !', 'success');
+  }
+
+  if (me.drankToday) return showToast('Vous avez déjà bu aujourd\'hui !', 'danger');
+  if ((townData.bank.eau || 0) <= 0) return showToast('Plus d\'eau en banque !', 'danger');
+  const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+    pa: Math.min(8, me.pa + 6),
+    drankToday: true
+  });
+  playSound('scavenge');
+  showToast('Eau consommée (+6 PA) !', 'success');
+};
 
         window.consumeFood = async () => {
-            const me = getMe();
-            if (!me || !townData || me.status === 'Mort') return;
-            if ((townData.bank.nourriture || 0) <= 0) return showToast('Plus de nourriture en banque !', 'danger');
-            const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
-            await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: Math.min(8, me.pa + 2) });
-            playSound('scavenge');
-            showToast('Nourriture consommée (+2 PA) !', 'success');
-        };
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  const inTown = me.x === 4 && me.y === 4;
+
+  if (!inTown) {
+    if ((me.bagFood || 0) <= 0) {
+      return showToast('Plus de nourriture dans votre sac ! Rentrez en ville.', 'danger');
+    }
+    await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+      bagFood: (me.bagFood || 0) - 1,
+      pa: Math.min(8, me.pa + 2)
+    });
+    playSound('scavenge');
+    return showToast('Ration du sac consommée (+2 PA) !', 'success');
+  }
+
+  if ((townData.bank.nourriture || 0) <= 0) return showToast('Plus de nourriture en banque !', 'danger');
+  const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: Math.min(8, me.pa + 2) });
+  playSound('scavenge');
+  showToast('Nourriture consommée (+2 PA) !', 'success');
+            window.takeBagWater = async () => {
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  if (me.x !== 4 || me.y !== 4) return showToast('Prenez vos rations en ville.', 'danger');
+  if ((me.bagWater || 0) >= 1) return showToast('Votre sac a déjà 1 eau.', 'danger');
+  if ((townData.bank.eau || 0) <= 0) return showToast('Plus d\'eau en banque !', 'danger');
+
+  const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { bagWater: 1 });
+  showToast('+1 Eau rangée dans le sac.', 'success');
+};
+
+window.takeBagFood = async () => {
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  if (me.x !== 4 || me.y !== 4) return showToast('Prenez vos rations en ville.', 'danger');
+  if ((me.bagFood || 0) >= 1) return showToast('Votre sac a déjà 1 nourriture.', 'danger');
+  if ((townData.bank.nourriture || 0) <= 0) return showToast('Plus de nourriture en banque !', 'danger');
+
+  const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { bagFood: 1 });
+  showToast('+1 Nourriture rangée dans le sac.', 'success');
+};
 
         window.drawWater = async () => {
-            const me = getMe();
-            if (!me || !townData || me.status === 'Mort') return;
-            if (me.x !== 4 || me.y !== 4) return showToast('Rentrez en ville pour puiser au puits !', 'danger');
-            if ((townData.wellRations || 0) <= 0) return showToast('Le puits est à sec pour aujourd\'hui.', 'danger');
-            const newBank = { ...townData.bank, eau: (townData.bank.eau || 0) + 1 };
-            await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
-            playSound('scavenge');
-            showToast('+1 Eau ajoutée à la banque !', 'success');
-        };
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  if (me.x !== 4 || me.y !== 4) return showToast('Vous devez être en ville !', 'danger');
+  if ((townData.wellRations || 0) <= 0) return showToast('Le puits est à sec pour aujourd\'hui.', 'danger');
+
+  const freeUsedToday = me.lastWellFreeDay === townData.day;
+  const paCost = freeUsedToday ? 1 : 0;
+
+  if (me.pa < paCost) return showToast('Pas assez de PA (1 PA après la ration gratuite du jour).', 'danger');
+  if (paCost > 0 && !(await spendMyPA(paCost))) return;
+
+  const newBank = { ...townData.bank, eau: (townData.bank.eau || 0) + 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { lastWellFreeDay: townData.day });
+  playSound('scavenge');
+  showToast(paCost === 0 ? '+1 Eau (ration gratuite du jour) !' : '+1 Eau (-1 PA) !', 'success');
+};
 
         window.toggleGate = async () => {
             const me = getMe();
@@ -1060,7 +1155,7 @@ window.history.replaceState({}, '', url);
                 await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
                 await postSystemMessage(`🎒 ${me.name} rentre en ville et dépose : ${deposited.join(', ')}.`);
             }
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { x: 3, y: 3, backpack: newBackpack });
+            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { x: 4, y: 4, backpack: newBackpack });
             playSound('click');
             showToast('De retour en ville !', 'info');
         };
