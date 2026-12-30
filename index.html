@@ -964,6 +964,7 @@ window.history.replaceState({}, '', url);
   await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: Math.min(8, me.pa + 2) });
   playSound('scavenge');
   showToast('Nourriture consommée (+2 PA) !', 'success');
+            };
             window.takeBagWater = async () => {
   const me = getMe();
   if (!me || !townData || me.status === 'Mort') return;
