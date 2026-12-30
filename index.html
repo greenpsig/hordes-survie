@@ -21,25 +21,22 @@
             --text-muted: #a39581;
         }
 
-        #world-grid {
+       #world-grid {
   width: 100%;
-  max-width: none;
-  min-width: 420px;
+  max-width: 100%;
 }
 #world-grid > button,
 #world-grid > div {
   aspect-ratio: 1 / 1;
-  min-height: 40px;
-  font-size: 11px;
+  min-width: 0;
+  min-height: 32px;
+  font-size: 10px;
 }
 @media (min-width: 640px) {
-  #world-grid {
-    min-width: 0;
-  }
   #world-grid > button,
   #world-grid > div {
-    min-height: 54px;
-    font-size: 13px;
+    min-height: 48px;
+    font-size: 12px;
   }
 }
         
@@ -349,7 +346,7 @@
 
                         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                             <!-- Grille 10x10 -->
-                            <div class="md:col-span-8">
+                            <div class="lg:col-span-8 min-w-0">
                                 <div class="overflow-x-auto pb-1">
   <div id="world-grid" class="grid grid-cols-10 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033]"></div>
 </div>
@@ -391,7 +388,7 @@
             </section>
 
             <!-- Colonne Droite : Citoyens & Forum (4 cols) -->
-            <aside class="lg:col-span-4 flex flex-col gap-4">
+            <aside class="lg:col-span-4 min-w-0 flex flex-col gap-4">
 
                 <!-- Liste des Citoyens (Joueurs réels) -->
                 <div class="panel-bg rust-border rounded-lg p-3 space-y-2.5">
