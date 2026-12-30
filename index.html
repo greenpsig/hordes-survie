@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hordes — Bastion de Cendre (Multijoueur)</title>
+    <title>Hordes — Projet Cendre (Multijoueur)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -110,7 +110,7 @@
                     ☣️
                 </div>
                 <h1 class="text-2xl sm:text-3xl font-black text-[#e7dcc8] tracking-wide">
-                    BASTION DE CENDRE
+                    PROJET CENDRE
                 </h1>
                 <p class="text-xs text-[#d97706] uppercase tracking-widest">
                     Survie Coopérative — Multijoueur en temps réel
@@ -173,7 +173,7 @@
                     <div>
                         <div class="flex flex-wrap items-center gap-2">
                             <h1 class="text-base sm:text-lg font-bold text-[#e7dcc8] tracking-wide leading-none">
-                                BASTION DE CENDRE
+                                PROJET CENDRE
                             </h1>
                             <!-- Code de la ville + Copier -->
                             <div class="flex items-center gap-1 bg-[#2a1f16] border border-[#d97706]/60 rounded px-2 py-0.5">
@@ -430,8 +430,15 @@
         import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // Configuration globale fournie par l'environnement
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const firebaseConfig = {
+  apiKey: "AIzaSyAoazJ81ZoONlndWHLwaiTrn894jfD6Sg0",
+  authDomain: "hordes--projet-cendre.firebaseapp.com",
+  databaseURL: "https://hordes--projet-cendre-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "hordes--projet-cendre",
+  storageBucket: "hordes--projet-cendre.firebasestorage.app",
+  messagingSenderId: "387404070635",
+  appId: "1:387404070635:web:2f2e5da802a553fa9988ae"
+};
 
         let app, auth, db;
         let currentUser = null;
