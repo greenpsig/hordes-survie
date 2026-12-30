@@ -1275,8 +1275,8 @@ window.history.replaceState({}, '', url);
             document.getElementById('total-count').textContent = list.length;
 
             document.getElementById('citizens-list').innerHTML = list.map(p => {
-                const inTown = p.x === 3 && p.y === 3;
-                const loc = p.status === 'Mort' ? 'Décédé' : (inTown ? 'En ville' : `Outre-Monde (${p.x - 3},${p.y - 3})`);
+                const inTown = p.x === 4 && p.y === 4;
+                const loc = p.status === 'Mort' ? 'Décédé' : (inTown ? 'En ville' : `Outre-Monde (${p.x - 4},${p.y - 4})`);
                 return `
                     <div class="card-bg border border-[#4a3525] rounded p-2 flex items-center justify-between text-xs ${p.status === 'Mort' ? 'opacity-40 grayscale' : ''}">
                         <div class="flex items-center gap-2">
