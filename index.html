@@ -142,8 +142,8 @@
                 <!-- Option 2 : Rejoindre une ville -->
                 <div class="space-y-2">
                     <label for="input-code" class="block text-xs text-[#a39581] uppercase">Rejoindre avec un code (6 caractères)</label>
-                    <button id="btn-resume-last" type="button" onclick="resumeLastTown()" class="hidden w-full mb-2 py-2 px-3 rounded bg-amber-900/60 border border-amber-600 text-amber-200 text-sm">
-  Dernière ville visitée : <span id="last-room-label"></span>
+                    <button id="btn-resume-last" type="button" onclick="resumeLastTown()" class="hidden w-full mb-2 py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm border-2 border-amber-200 shadow-lg shadow-amber-950/60 transition cursor-pointer">
+  ⚡ Reprendre la dernière ville : <span id="last-room-label" class="underline"></span>
 </button>
                     <div class="flex gap-2">
                         
@@ -263,7 +263,7 @@
                         📦 Banque & Puits
                     </button>
                     <button onclick="window.switchTab('map')" id="tab-map" class="px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#14110f] text-[#a39581] hover:text-amber-200">
-                        🗺️ Outre-Monde (7x7)
+                        🗺️ Outre-Monde (10x10)
                     </button>
                 </div>
 
@@ -304,7 +304,7 @@
                     <div id="view-map" class="hidden space-y-4">
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#5c4033]/60 pb-3">
                             <div>
-                                <h2 class="text-lg font-bold text-amber-200">Carte de l'Outre-Monde (7x7)</h2>
+                                <h2 class="text-lg font-bold text-amber-200">Carte de l'Outre-Monde (10x10)</h2>
                                 <p class="text-xs text-[#a39581]">Cliquez sur une case adjacente (1 PA). Vos amis apparaissent avec leurs initiales !</p>
                             </div>
                             <div class="flex flex-wrap gap-2">
@@ -318,7 +318,7 @@
                         </div>
 
                         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-                            <!-- Grille 7x7 -->
+                            <!-- Grille 10x10 -->
                             <div class="md:col-span-8">
                                 <div id="world-grid" class="grid grid-cols-10 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033] max-w-md mx-auto">
                                     <!-- Injecté par JS -->
@@ -906,7 +906,7 @@ window.history.replaceState({}, '', url);
         window.drawWater = async () => {
             const me = getMe();
             if (!me || !townData || me.status === 'Mort') return;
-            if (me.x !== 3 || me.y !== 3) return showToast('Rentrez en ville pour puiser au puits !', 'danger');
+            if (me.x !== 4 || me.y !== 4) return showToast('Rentrez en ville pour puiser au puits !', 'danger');
             if ((townData.wellRations || 0) <= 0) return showToast('Le puits est à sec pour aujourd\'hui.', 'danger');
             const newBank = { ...townData.bank, eau: (townData.bank.eau || 0) + 1 };
             await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
