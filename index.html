@@ -659,7 +659,7 @@
         }
 
         function roomDocRef(code) {
-            return doc(db, 'artifacts', appId, 'public', 'data', `town_${code}`);
+  return doc(db, 'artifacts', appId, 'public', 'data', 'towns', `town_${code}`);
         }
         function playerDocRef(code, uid) {
             return doc(db, 'artifacts', appId, 'public', 'data', `town_${code}_players`, uid);
