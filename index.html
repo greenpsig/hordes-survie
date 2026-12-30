@@ -142,7 +142,11 @@
                 <!-- Option 2 : Rejoindre une ville -->
                 <div class="space-y-2">
                     <label for="input-code" class="block text-xs text-[#a39581] uppercase">Rejoindre avec un code (6 caractères)</label>
+                    <button id="btn-resume-last" type="button" onclick="resumeLastTown()" class="hidden w-full mb-2 py-2 px-3 rounded bg-amber-900/60 border border-amber-600 text-amber-200 text-sm">
+  Dernière ville visitée : <span id="last-room-label"></span>
+</button>
                     <div class="flex gap-2">
+                        
                         <input id="input-code" type="text" maxlength="6" placeholder="CENDRE"
                             class="flex-1 bg-[#14100e] border border-[#5c4033] focus:border-amber-500 rounded px-3 py-2.5 text-sm uppercase tracking-widest text-amber-300 font-bold text-center outline-none">
                         <button id="btn-join-town" onclick="window.joinTown()" class="btn-action px-4 py-2.5 rounded-lg font-bold text-sm">
@@ -316,7 +320,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
                             <!-- Grille 7x7 -->
                             <div class="md:col-span-8">
-                                <div id="world-grid" class="grid grid-cols-7 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033] max-w-md mx-auto">
+                                <div id="world-grid" class="grid grid-cols-10 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033] max-w-md mx-auto">
                                     <!-- Injecté par JS -->
                                 </div>
                             </div>
@@ -594,29 +598,63 @@
         }
 
         function generateMapFlat() {
-            const descs = [
-                'Désert de cendres balayé par le vent.',
-                'Carcasse de voiture rouillée.',
-                'Ruines d\'une vieille ferme.',
-                'Ancien entrepôt effondré.',
-                'Cratère d\'obus poussiéreux.',
-                'Station-service pillée.'
-            ];
-            const tiles = [];
-            for (let y = 0; y < 7; y++) {
-                for (let x = 0; x < 7; x++) {
-                    const dist = Math.abs(x - 3) + Math.abs(y - 3);
-                    const isTown = (x === 3 && y === 3);
-                    tiles.push({
-                        x, y, isTown,
-                        zombies: isTown ? 0 : Math.max(0, Math.floor(Math.random() * (dist + 1))),
-                        scavenged: false,
-                        desc: isTown ? 'Bastion de Cendre — Zone sécurisée.' : descs[Math.floor(Math.random() * descs.length)]
-                    });
-                }
-            }
-            return tiles;
-        }
+  const size = 10;
+  const center = 4; // ville en (4, 4) sur une grille 0..9
+  const descs = [
+    'Désert de cendres balayé par le vent.',
+    'Carcasse de voiture rouillée.',
+    'Ruines d\'une vieille ferme.',
+    'Ancien entrepôt effondré.',
+    'Cratère d\'obus poussiéreux.',
+    'Station-service pillée.'
+  ];
+
+  // Coordonnées fixes (ou ajustables) des 3 points d'intérêt
+  const pois = {
+    '2,4': {
+      poiType: 'sncf_depot',
+      poiName: 'Dépôt SNCF',
+      desc: 'Dépôt SNCF — Rails tordus, traverses et ferraille en masse.',
+      loot: { bois: 6, ferraille: 7, eau: 0, nourriture: 0 }
+    },
+    '6,3': {
+      poiType: 'cat_bar',
+      poiName: 'Bar à chats',
+      desc: 'Bar à chats — Gamelles intactes, croquettes et réserve d\'eau.',
+      loot: { bois: 0, ferraille: 1, eau: 5, nourriture: 6 }
+    },
+    '9,0': {
+      poiType: 'nord_sur_erdre',
+      poiName: 'Nord-sur-Erdre',
+      desc: 'Nord-sur-Erdre — Loin au nord-est, un signal étrange attire les survivants.',
+      loot: { bois: 2, ferraille: 2, eau: 2, nourriture: 2, surprise: true }
+    }
+  };
+
+  const tiles = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dist = Math.abs(x - center) + Math.abs(y - center);
+      const isTown = (x === center && y === center);
+      const poi = pois[`${x},${y}`] || null;
+
+      tiles.push({
+        x,
+        y,
+        isTown,
+        poiType: poi ? poi.poiType : null,
+        poiName: poi ? poi.poiName : null,
+        poiLoot: poi ? poi.loot : null,
+        zombies: isTown ? 0 : Math.max(0, Math.floor(Math.random() * (dist + 1)) + (poi ? 2 : 0)),
+        scavenged: false,
+        desc: isTown
+          ? 'Bastion de Cendre — Zone sécurisée.'
+          : (poi ? poi.desc : descs[Math.floor(Math.random() * descs.length)])
+      });
+    }
+  }
+  return tiles;
+}
 
         function getPlayerColor(uid) {
             const palette = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f97316'];
@@ -739,6 +777,11 @@
 
         async function joinRoomInternal(code, pseudo, isCreator) {
             currentRoomCode = code;
+            localStorage.setItem('cendre_last_room', code);
+localStorage.setItem('cendre_last_pseudo', pseudo);
+const url = new URL(window.location.href);
+url.searchParams.set('room', code);
+window.history.replaceState({}, '', url);
             const pRef = playerDocRef(code, currentUser.uid);
             const pSnap = await getDoc(pRef);
             if (!pSnap.exists()) {
@@ -751,8 +794,8 @@
                     pa: 6,
                     maxPa: 6,
                     drankToday: false,
-                    x: 3,
-                    y: 3,
+                    x: 4,
+                    y: 4,
                     backpack: { bois: 0, ferraille: 0, eau: 0, nourriture: 0 }
                 });
                 await addDoc(chatColRef(code), {
@@ -874,7 +917,7 @@
         window.toggleGate = async () => {
             const me = getMe();
             if (!me || !townData || me.status === 'Mort') return;
-            if (me.x !== 3 || me.y !== 3) return showToast('Vous devez être en ville !', 'danger');
+            if (me.x !== 4 || me.y !== 4) return showToast('Vous devez être en ville !', 'danger');
             if (!(await spendMyPA(1))) return;
             const nextState = !townData.gatesClosed;
             await updateDoc(roomDocRef(currentRoomCode), { gatesClosed: nextState });
@@ -918,7 +961,7 @@
         };
 
         /* -----------------------------------------------------------------
-           OUTRE-MONDE (7x7)
+           OUTRE-MONDE (10x10)
         ----------------------------------------------------------------- */
         window.moveToTile = async (tx, ty) => {
             const me = getMe();
@@ -926,7 +969,7 @@
             const dist = Math.abs(tx - me.x) + Math.abs(ty - me.y);
             if (dist !== 1) return;
 
-            if (me.x === 3 && me.y === 3 && townData.gatesClosed) {
+            if (me.x === 4 && me.y === 4 && townData.gatesClosed) {
                 showToast('Les portes sont fermées ! Ouvrez-les pour sortir.', 'danger');
                 return;
             }
@@ -1122,8 +1165,8 @@
             if (me) {
                 document.getElementById('stat-pa').textContent = me.pa;
                 document.getElementById('player-name-badge').textContent = me.name;
-                const inTown = me.x === 3 && me.y === 3;
-                document.getElementById('player-location').textContent = inTown ? '📍 En Ville' : `📍 Outre-Monde (${me.x - 3}, ${me.y - 3})`;
+                const inTown = me.x === 4 && me.y === 4;
+                document.getElementById('player-location').textContent = inTown ? '📍 En Ville' : `📍 Outre-Monde (${me.x - 4}, ${me.y - 4})`;
                 document.getElementById('player-status-badge').textContent = `${me.status} (${me.hp} PV)`;
                 document.getElementById('player-status-badge').className = me.status === 'En forme'
                     ? 'px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300'
@@ -1212,7 +1255,7 @@
                 const cur = tiles.find(t => t.x === me.x && t.y === me.y);
                 if (cur) {
                     const hereNames = players.filter(p => p.status !== 'Mort' && p.x === cur.x && p.y === cur.y).map(p => p.name).join(', ') || 'Personne';
-                    document.getElementById('tile-coords').textContent = `Coordonnées : (${cur.x - 3}, ${cur.y - 3})${cur.isTown ? ' — Ville' : ''}`;
+                    document.getElementById('tile-coords').textContent = `Coordonnées : (${cur.x - 4}, ${cur.y - 4})${cur.isTown ? ' — Ville' : ''}`;
                     document.getElementById('tile-desc').textContent = cur.desc;
                     document.getElementById('tile-zombies').textContent = cur.zombies;
                     document.getElementById('tile-scavenged').textContent = cur.isTown ? 'Ville' : (cur.scavenged ? 'Épuisée' : 'À fouiller');
@@ -1274,6 +1317,32 @@
 
         // Lancement
         initFirebase();
+        window.addEventListener('DOMContentLoaded', () => {
+  const paramsRoom = new URLSearchParams(window.location.search).get('room');
+  const lastRoom = (paramsRoom || localStorage.getItem('cendre_last_room') || '').toUpperCase();
+  const lastPseudo = localStorage.getItem('cendre_last_pseudo') || '';
+
+  const pseudoInput = document.getElementById('input-pseudo');
+  const codeInput = document.getElementById('input-code');
+  const btn = document.getElementById('btn-resume-last');
+  const lbl = document.getElementById('last-room-label');
+
+  if (lastPseudo && pseudoInput) pseudoInput.value = lastPseudo;
+  if (lastRoom && codeInput) codeInput.value = lastRoom;
+
+  window.resumeLastTown = async () => {
+    if (!lastRoom) return;
+    if (codeInput) codeInput.value = lastRoom;
+    if (typeof window.joinTown === 'function') {
+      await window.joinTown();
+    }
+  };
+
+  if (lastRoom && btn && lbl) {
+    lbl.textContent = lastRoom;
+    btn.classList.remove('hidden');
+  }
+});
     </script>
 </body>
 </html>
