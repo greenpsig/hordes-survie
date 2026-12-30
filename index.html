@@ -1020,7 +1020,7 @@ window.takeBagFood = async () => {
         window.workOnProject = async (projectId) => {
             const me = getMe();
             if (!me || !townData || me.status === 'Mort') return;
-            if (me.x !== 3 || me.y !== 3) return showToast('Rentrez en ville pour bâtir !', 'danger');
+            if (me.x !== 4 || me.y !== 4 ) return showToast('Rentrez en ville pour bâtir !', 'danger');
             const projects = JSON.parse(JSON.stringify(townData.projects));
             const proj = projects.find(p => p.id === projectId);
             if (!proj || proj.built) return;
