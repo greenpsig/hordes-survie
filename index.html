@@ -914,12 +914,36 @@ window.history.replaceState({}, '', url);
   const inTown = me.x === 4 && me.y === 4;
 
   if (!inTown) {
+    // 1) Cas sac d'exploration (ex: me.backpack = ['eau', 'nourriture'] ou { eau: 2 })
+    const bp = me.backpack;
+    if (Array.isArray(bp)) {
+      const idx = bp.findIndex(item => item === 'eau' || item?.type === 'eau' || item?.id === 'eau');
+      if (idx !== -1) {
+        const nextBp = [...bp];
+        nextBp.splice(idx, 1);
+        await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+          backpack: nextBp,
+          pa: Math.min(8, (me.pa || 0) + 6)
+        });
+        playSound('scavenge');
+        return showToast('Eau du sac consommée (+6 PA) !', 'success');
+      }
+    } else if (bp && (bp.eau || 0) > 0) {
+      await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+        'backpack.eau': (bp.eau || 0) - 1,
+        pa: Math.min(8, (me.pa || 0) + 6)
+      });
+      playSound('scavenge');
+      return showToast('Eau du sac consommée (+6 PA) !', 'success');
+    }
+
+    // 2) Fallback sur l'ancien champ bagWater
     if ((me.bagWater || 0) <= 0) {
-      return showToast('Plus d\'eau dans votre sac ! Rentrez en ville.', 'danger');
+      return showToast("Vous n'avez plus d'eau dans votre sac ! Rentrez en ville.", 'danger');
     }
     await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
       bagWater: (me.bagWater || 0) - 1,
-      pa: Math.min(8, me.pa + 6)
+      pa: Math.min(8, (me.pa || 0) + 6)
     });
     playSound('scavenge');
     return showToast('Eau du sac consommée (+6 PA) !', 'success');
@@ -943,24 +967,55 @@ window.history.replaceState({}, '', url);
   const inTown = me.x === 4 && me.y === 4;
 
   if (!inTown) {
+    // 1) Cas sac d'exploration (ex: me.backpack = ['eau', 'nourriture'] ou { nourriture: 2 })
+    const bp = me.backpack;
+    if (Array.isArray(bp)) {
+      const idx = bp.findIndex(
+        item => item === 'nourriture' || item?.type === 'nourriture' || item?.id === 'nourriture'
+      );
+      if (idx !== -1) {
+        const nextBp = [...bp];
+        nextBp.splice(idx, 1);
+        await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+          backpack: nextBp,
+          pa: Math.min(8, (me.pa || 0) + 2)
+        });
+        playSound('scavenge');
+        return showToast('Ration du sac consommée (+2 PA) !', 'success');
+      }
+    } else if (bp && (bp.nourriture || 0) > 0) {
+      await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+        'backpack.nourriture': (bp.nourriture || 0) - 1,
+        pa: Math.min(8, (me.pa || 0) + 2)
+      });
+      playSound('scavenge');
+      return showToast('Ration du sac consommée (+2 PA) !', 'success');
+    }
+
+    // 2) Fallback sur l'ancien champ bagFood
     if ((me.bagFood || 0) <= 0) {
       return showToast('Plus de nourriture dans votre sac ! Rentrez en ville.', 'danger');
     }
     await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
       bagFood: (me.bagFood || 0) - 1,
-      pa: Math.min(8, me.pa + 2)
+      pa: Math.min(8, (me.pa || 0) + 2)
     });
     playSound('scavenge');
     return showToast('Ration du sac consommée (+2 PA) !', 'success');
   }
 
-  if ((townData.bank.nourriture || 0) <= 0) return showToast('Plus de nourriture en banque !', 'danger');
+  // En ville : consommation depuis la banque
+  if ((townData.bank?.nourriture || 0) <= 0) {
+    return showToast('Plus de nourriture en banque !', 'danger');
+  }
   const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
   await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: Math.min(8, me.pa + 2) });
+  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+    pa: Math.min(8, (me.pa || 0) + 2)
+  });
   playSound('scavenge');
-  showToast('Nourriture consommée (+2 PA) !', 'success');
-            };
+  return showToast('Nourriture consommée (+2 PA) !', 'success');
+};
             window.takeBagWater = async () => {
   const me = getMe();
   if (!me || !townData || me.status === 'Mort') return;
@@ -1075,7 +1130,7 @@ window.takeBagFood = async () => {
             const newBank = { ...townData.bank };
 
             // Retour en ville -> déposer le sac à la banque
-            if (tx === 3 && ty === 3) {
+            if (tx === 4 && ty === 4) {
                 let deposited = [];
                 for (const [k, v] of Object.entries(newBackpack)) {
                     if (v > 0) {
