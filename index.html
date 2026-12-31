@@ -261,8 +261,8 @@
                         </span>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5">
-                        <button onclick="window.consumeWater()" id="btn-drink" class="btn-action text-xs px-2.5 py-1.5 rounded flex items-center gap-1" title="Boire 1 Eau de la banque (+6 PA, 1x/jour)">
-                            💧 Boire (+6 PA)
+                        <button onclick="window.consumeWater()" id="btn-drink" class="btn-action text-xs px-2.5 py-1.5 rounded flex items-center gap-1" title="Boire 1 Café de la banque (+6 PA, 1x/jour)">
+                            ☕ Boire (+6 PA)
                         </button>
                         <button onclick="window.consumeFood()" id="btn-eat" class="btn-action text-xs px-2.5 py-1.5 rounded flex items-center gap-1" title="Manger 1 Nourriture (+2 PA)">
                             🥫 Manger (+2 PA)
@@ -279,7 +279,7 @@
                         🏛️ La Ville & Chantiers
                     </button>
                     <button onclick="window.switchTab('bank')" id="tab-bank" class="px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#14110f] text-[#a39581] hover:text-amber-200">
-                        📦 Banque & Puits
+                        📦 Banque & Cafetière
                     </button>
                     <button onclick="window.switchTab('map')" id="tab-map" class="px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#14110f] text-[#a39581] hover:text-amber-200">
                         🗺️ Outre-Monde (10x10)
@@ -304,7 +304,7 @@
                     <div id="view-bank" class="hidden space-y-4">
                         <div class="flex flex-wrap gap-2 mt-3">
   <button type="button" onclick="window.takeBagWater()" class="px-3 py-1.5 rounded bg-sky-900/70 border border-sky-500 text-sky-100 text-xs font-bold">
-    🎒 Sac : +1 Eau
+    🎒 Sac : +1 Café
   </button>
   <button type="button" onclick="window.takeBagFood()" class="px-3 py-1.5 rounded bg-amber-900/70 border border-amber-500 text-amber-100 text-xs font-bold">
     🎒 Sac : +1 Ration
@@ -312,15 +312,15 @@
 </div>
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#5c4033]/60 pb-3">
                             <div>
-                                <h2 class="text-lg font-bold text-amber-200">Banque Partagée & Puits</h2>
+                                <h2 class="text-lg font-bold text-amber-200">Banque Partagée & Cafetière</h2>
                                 <p class="text-xs text-[#a39581]">Stock commun de tous les survivants. Pensez à rationner !</p>
                             </div>
                             <button onclick="window.drawWater()" id="btn-well" class="btn-action text-xs px-3 py-2 rounded font-bold">
-                                🪣 Puiser au Puits (+1 Eau)
+                                ☕ Faire couler un café (+1 Café)
                             </button>
                         </div>
                         <div class="text-xs text-[#a39581] bg-[#181412] border border-[#5c4033] rounded px-3 py-2">
-                            Niveau du puits aujourd'hui : <span id="well-rations" class="font-bold text-sky-300">0</span> ration(s) restante(s)
+                            Réserve de la cafetière aujourd'hui : <span id="well-rations" class="font-bold text-sky-300">0</span> ration(s) restante(s)
                         </div>
                         <div id="bank-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                             <!-- Injecté par JS -->
@@ -490,7 +490,9 @@
         const RESOURCES_META = {
             bois: { label: 'Bois', icon: '🪵' },
             ferraille: { label: 'Ferraille', icon: '🔩' },
-            eau: { label: 'Eau', icon: '💧' },
+            eau: { label: 'Café', icon: '☕' },
+            seringue: { label: 'Seringue', icon: '💉' },
+            defib: { label: 'Défibrillateur', icon: '⚡' },
             nourriture: { label: 'Nourriture', icon: '🥫' }
         };
 
@@ -498,7 +500,7 @@
             { id: 'muraille', name: 'Muraille renforcée', desc: 'Renforce les remparts principaux.', def: 12, paReq: 6, paDone: 0, cost: { bois: 4, ferraille: 2 }, built: false },
             { id: 'tranchee', name: 'Tranchée', desc: 'Ralentit la progression des morts.', def: 15, paReq: 8, paDone: 0, cost: { bois: 3, ferraille: 3 }, built: false },
             { id: 'barbeles', name: 'Fils barbelés', desc: 'Déchire la horde aux portes.', def: 10, paReq: 5, paDone: 0, cost: { ferraille: 3 }, built: false },
-            { id: 'pompe', name: 'Pompe à eau', desc: '+2 Eau au puits chaque matin.', def: 5, paReq: 6, paDone: 0, cost: { ferraille: 3, bois: 2 }, built: false },
+            { id: 'pompe', name: 'Percolateur géant', desc: '+2 Cafés à la cafetière chaque matin.', def: 5, paReq: 6, paDone: 0, cost: { ferraille: 3, bois: 2 }, built: false },
             { id: 'guet', name: 'Tour de guet', desc: 'Protège les murs et améliore la vue.', def: 14, paReq: 7, paDone: 0, cost: { bois: 5, ferraille: 2 }, built: false }
         ];
 
@@ -640,6 +642,8 @@
 
   // Coordonnées fixes (ou ajustables) des 3 points d'intérêt
   const pois = {
+    '4,6': { poiType: 'prairie', poiName: 'Prairie', desc: 'Prairie — De l\'herbe, du bois, du café sauvage… et un poney.', loot: {} },
+    '7,7': { poiType: 'osteo', poiName: 'Cabinet d\'ostéopathie', desc: 'Cabinet d\'ostéopathie — Des tiroirs pleins de matériel.', loot: {} },
     '2,4': {
       poiType: 'sncf_depot',
       poiName: 'Dépôt SNCF',
@@ -649,7 +653,7 @@
     '6,3': {
       poiType: 'cat_bar',
       poiName: 'Bar à chats',
-      desc: 'Bar à chats — Gamelles intactes, croquettes et réserve d\'eau.',
+      desc: 'Bar à chats — Gamelles intactes, croquettes et réserve de café.',
       loot: { bois: 0, ferraille: 1, eau: 5, nourriture: 6 }
     },
     '9,0': {
@@ -880,6 +884,11 @@ window.history.replaceState({}, '', url);
             unsubTown = onSnapshot(roomDocRef(code), (snap) => {
                 if (!snap.exists()) return;
                 townData = snap.data();
+                const map = JSON.parse(townData.mapJson);
+                if (!map.some(t => t.poiType === 'osteo')) {
+                    const add = generateMapFlat().filter(t => t.poiType === 'osteo' || t.poiType === 'prairie');
+                    updateDoc(roomDocRef(code), { mapJson: JSON.stringify(map.map(t => add.find(n => n.x === t.x && n.y === t.y) || t)) });
+                }
                 if (townData.lastReportDay && townData.lastReportDay > lastSeenNightDay && lastSeenNightDay !== 0) {
                     playSound('attack');
                     openModal(`Rapport de la Nuit ${townData.lastReportDay}`, townData.lastReportHtml);
@@ -922,57 +931,96 @@ window.history.replaceState({}, '', url);
         }
 
         window.consumeWater = async () => {
-  const me = getMe();
-  if (!me || !townData || me.status === 'Mort') return;
-  const inTown = me.x === 4 && me.y === 4;
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            const inTown = me.x === 4 && me.y === 4;
+            const cups = me.coffeeDay === townData.day ? me.coffeeCount : 0;
+            const up = { pa: Math.min(8, (me.pa || 0) + 6), coffeeDay: townData.day, coffeeCount: cups + 1 };
+            if (inTown) {
+                if (cups >= 2) return showToast('Déjà 2 cafés aujourd\'hui !', 'danger');
+                if ((townData.bank.eau || 0) <= 0) return showToast('Plus de café en banque !', 'danger');
+                await updateDoc(roomDocRef(currentRoomCode), { 'bank.eau': townData.bank.eau - 1 });
+            } else if ((me.backpack?.eau || 0) > 0) up['backpack.eau'] = me.backpack.eau - 1;
+            else if ((me.bagWater || 0) > 0) up.bagWater = me.bagWater - 1;
+            else return showToast('Plus de café dans votre sac !', 'danger');
+            if (cups >= 1) up.stain = Math.random() < 0.5 ? '#facc15' : '#a0522d';
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), up);
+            playSound('scavenge');
+            if (cups >= 1) openModal('☕ Un café de trop...', '<p>Entre faire pipi ou caca, vous avez dû choisir…</p>');
+            else showToast('Café bu (+6 PA) !', 'success');
+        };
 
-  if (!inTown) {
-    // 1) Cas sac d'exploration (ex: me.backpack = ['eau', 'nourriture'] ou { eau: 2 })
-    const bp = me.backpack;
-    if (Array.isArray(bp)) {
-      const idx = bp.findIndex(item => item === 'eau' || item?.type === 'eau' || item?.id === 'eau');
-      if (idx !== -1) {
-        const nextBp = [...bp];
-        nextBp.splice(idx, 1);
-        await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
-          backpack: nextBp,
-          pa: Math.min(8, (me.pa || 0) + 6)
-        });
-        playSound('scavenge');
-        return showToast('Eau du sac consommée (+6 PA) !', 'success');
-      }
-    } else if (bp && (bp.eau || 0) > 0) {
-      await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
-        'backpack.eau': (bp.eau || 0) - 1,
-        pa: Math.min(8, (me.pa || 0) + 6)
-      });
-      playSound('scavenge');
-      return showToast('Eau du sac consommée (+6 PA) !', 'success');
-    }
+        function nameTag(p) {
+            return p.stain && townData && p.coffeeDay === townData.day ? `<span style="color:${p.stain}">${p.name}</span>` : p.name;
+        }
 
-    // 2) Fallback sur l'ancien champ bagWater
-    if ((me.bagWater || 0) <= 0) {
-      return showToast("Vous n'avez plus d'eau dans votre sac ! Rentrez en ville.", 'danger');
-    }
-    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
-      bagWater: (me.bagWater || 0) - 1,
-      pa: Math.min(8, (me.pa || 0) + 6)
-    });
-    playSound('scavenge');
-    return showToast('Eau du sac consommée (+6 PA) !', 'success');
-  }
+        // ---- Soins ----
+        async function takeItem(key) {
+            const me = getMe();
+            if ((me.backpack?.[key] || 0) > 0) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { ['backpack.' + key]: me.backpack[key] - 1 });
+            else if (me.x === 4 && me.y === 4 && (townData.bank[key] || 0) > 0) await updateDoc(roomDocRef(currentRoomCode), { ['bank.' + key]: townData.bank[key] - 1 });
+            else { showToast('Vous n\'en avez pas.', 'danger'); return false; }
+            return true;
+        }
+        window.heal = async (id) => {
+            const p = playersMap[id];
+            if (getMe()?.status === 'Mort' || !p || p.status === 'Mort' || p.hp >= 100 || !(await takeItem('seringue'))) return;
+            const hp = Math.min(100, p.hp + 50);
+            await updateDoc(playerDocRef(currentRoomCode, id), { hp, status: hp === 100 ? 'En forme' : 'Blessé' });
+        };
+        window.revive = async (id) => {
+            const p = playersMap[id];
+            if (getMe()?.status === 'Mort' || p?.status !== 'Mort' || !(await takeItem('defib'))) return;
+            await updateDoc(playerDocRef(currentRoomCode, id), { hp: 50, status: 'Blessé', x: 4, y: 4, pa: p.maxPa });
+            if (townData.pony?.rider === id) await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': null });
+            await postSystemMessage(`⚡ ${p.name} a été réanimé !`);
+        };
 
-  if (me.drankToday) return showToast('Vous avez déjà bu aujourd\'hui !', 'danger');
-  if ((townData.bank.eau || 0) <= 0) return showToast('Plus d\'eau en banque !', 'danger');
-  const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
-  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
-    pa: Math.min(8, me.pa + 6),
-    drankToday: true
-  });
-  playSound('scavenge');
-  showToast('Eau consommée (+6 PA) !', 'success');
-};
+        // ---- Poney Nimiìpuù ----
+        const rider = () => { const r = townData.pony?.rider; return r && playersMap[r]?.status !== 'Mort' ? r : null; };
+        window.mountPony = async () => {
+            if (rider()) return;
+            await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': myPlayerId, 'pony.half': false });
+        };
+        window.feedPony = async () => {
+            const me = getMe(), inTown = me.x === 4 && me.y === 4;
+            const stock = inTown ? townData.bank : (me.backpack || {});
+            if (!(stock.eau > 0 && stock.nourriture > 0)) return showToast('Il faut 1 café et 1 nourriture.', 'danger');
+            const pre = inTown ? 'bank.' : 'backpack.';
+            const cost = { [pre + 'eau']: stock.eau - 1, [pre + 'nourriture']: stock.nourriture - 1 };
+            if (!inTown) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), cost);
+            await updateDoc(roomDocRef(currentRoomCode), { ...(inTown ? cost : {}), 'pony.fedDay': townData.day });
+        };
+        const parkPony = async () => {
+            if (townData.pony?.rider === myPlayerId) await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': null, 'pony.place': 'town' });
+        };
+
+        function renderActions(me, tile) {
+            let box = document.getElementById('extra-actions');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'extra-actions';
+                box.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
+                document.getElementById('tile-desc').after(box);
+            }
+            const btn = (label, call) => `<button class="btn-action text-xs px-3 py-2 rounded font-bold" onclick="${call}">${label}</button>`;
+            let h = '';
+            if (me.status !== 'Mort') {
+                for (const p of Object.values(playersMap)) {
+                    const here = p.x === me.x && p.y === me.y;
+                    if (here && p.status !== 'Mort' && p.hp < 100) h += btn(`💉 Soigner ${p.name}`, `window.heal('${p.uid}')`);
+                    if (p.status === 'Mort' && (here || tile.isTown)) h += btn(`⚡ Réanimer ${p.name}`, `window.revive('${p.uid}')`);
+                }
+                const r = rider(), place = townData.pony?.place || 'prairie';
+                const near = r === myPlayerId || (!r && (place === 'town' ? tile.isTown : tile.poiType === 'prairie'));
+                if (near) {
+                    const fed = townData.pony?.fedDay === townData.day;
+                    h += r ? `<span class="text-xs">🐴 Vous montez Nimiìpuù ${fed ? '(2 cases = 1 PA)' : '(affamé : vitesse normale)'}</span>` : btn('🐴 Monter Nimiìpuù', 'window.mountPony()');
+                    if (!fed) h += btn('🥕 Nourrir (1 café + 1 nourriture)', 'window.feedPony()');
+                }
+            }
+            box.innerHTML = h;
+        }
 
         window.consumeFood = async () => {
   const me = getMe();
@@ -1033,13 +1081,13 @@ window.history.replaceState({}, '', url);
   const me = getMe();
   if (!me || !townData || me.status === 'Mort') return;
   if (me.x !== 4 || me.y !== 4) return showToast('Prenez vos rations en ville.', 'danger');
-  if ((me.bagWater || 0) >= 1) return showToast('Votre sac a déjà 1 eau.', 'danger');
-  if ((townData.bank.eau || 0) <= 0) return showToast('Plus d\'eau en banque !', 'danger');
+  if ((me.bagWater || 0) >= 1) return showToast('Votre sac a déjà 1 café.', 'danger');
+  if ((townData.bank.eau || 0) <= 0) return showToast('Plus de café en banque !', 'danger');
 
   const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
   await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
   await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { bagWater: 1 });
-  showToast('+1 Eau rangée dans le sac.', 'success');
+  showToast('+1 Café rangée dans le sac.', 'success');
 };
 
 window.takeBagFood = async () => {
@@ -1059,7 +1107,7 @@ window.takeBagFood = async () => {
   const me = getMe();
   if (!me || !townData || me.status === 'Mort') return;
   if (me.x !== 4 || me.y !== 4) return showToast('Vous devez être en ville !', 'danger');
-  if ((townData.wellRations || 0) <= 0) return showToast('Le puits est à sec pour aujourd\'hui.', 'danger');
+  if ((townData.wellRations || 0) <= 0) return showToast('La cafetière est vide pour aujourd\'hui.', 'danger');
 
   const freeUsedToday = me.lastWellFreeDay === townData.day;
   const paCost = freeUsedToday ? 1 : 0;
@@ -1071,7 +1119,7 @@ window.takeBagFood = async () => {
   await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
   await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { lastWellFreeDay: townData.day });
   playSound('scavenge');
-  showToast(paCost === 0 ? '+1 Eau (ration gratuite du jour) !' : '+1 Eau (-1 PA) !', 'success');
+  showToast(paCost === 0 ? '+1 Café (ration gratuite du jour) !' : '+1 Café (-1 PA) !', 'success');
 };
 
         window.toggleGate = async () => {
@@ -1133,7 +1181,10 @@ window.takeBagFood = async () => {
                 showToast('Les portes sont fermées ! Ouvrez-les pour sortir.', 'danger');
                 return;
             }
-            if (!(await spendMyPA(1))) return;
+            const fast = rider() === myPlayerId && townData.pony.fedDay === townData.day;
+            const free = fast && townData.pony.half;
+            if (!free && !(await spendMyPA(1))) return;
+            if (fast) await updateDoc(roomDocRef(currentRoomCode), { 'pony.half': !free });
 
             const tiles = JSON.parse(townData.mapJson);
             const target = tiles.find(t => t.x === tx && t.y === ty);
@@ -1144,6 +1195,7 @@ window.takeBagFood = async () => {
 
             // Retour en ville -> déposer le sac à la banque
             if (tx === 4 && ty === 4) {
+                await parkPony();
                 let deposited = [];
                 for (const [k, v] of Object.entries(newBackpack)) {
                     if (v > 0) {
@@ -1181,12 +1233,15 @@ window.takeBagFood = async () => {
             const pool = ['bois', 'ferraille', 'eau', 'nourriture'];
             const item = pool[Math.floor(Math.random() * pool.length)];
             const qty = Math.floor(Math.random() * 2) + 1;
-            const newBackpack = { ...me.backpack, [item]: (me.backpack[item] || 0) + qty };
+            const special = { osteo: { seringue: 1 + Math.floor(Math.random() * 5), defib: 1, eau: 2 }, prairie: { bois: 4, eau: 3 } }[tile.poiType];
+            const loot = special || { [item]: qty };
+            const newBackpack = { ...me.backpack };
+            for (const [k, v] of Object.entries(loot)) newBackpack[k] = (newBackpack[k] || 0) + v;
 
             await updateDoc(roomDocRef(currentRoomCode), { mapJson: JSON.stringify(tiles) });
             await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { backpack: newBackpack });
             playSound('scavenge');
-            showToast(`Trouvé : +${qty} ${RESOURCES_META[item].label} (mis dans votre sac).`, 'success');
+            showToast('Trouvé : ' + Object.entries(loot).map(([k, v]) => `+${v} ${RESOURCES_META[k].label}`).join(', '), 'success');
         };
 
         window.fightZombiesHere = async () => {
@@ -1220,6 +1275,7 @@ window.takeBagFood = async () => {
                 await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
                 await postSystemMessage(`🎒 ${me.name} rentre en ville et dépose : ${deposited.join(', ')}.`);
             }
+            await parkPony();
             await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { x: 4, y: 4, backpack: newBackpack });
             playSound('click');
             showToast('De retour en ville !', 'info');
@@ -1372,7 +1428,7 @@ window.takeBagFood = async () => {
 
             if (me) {
                 document.getElementById('stat-pa').textContent = me.pa;
-                document.getElementById('player-name-badge').textContent = me.name;
+                document.getElementById('player-name-badge').innerHTML = nameTag(me);
                 const inTown = me.x === 4 && me.y === 4;
                 document.getElementById('player-location').textContent = inTown ? '📍 En Ville' : `📍 Outre-Monde (${me.x - 4}, ${me.y - 4})`;
                 document.getElementById('player-status-badge').textContent = `${me.status} (${me.hp} PV)`;
@@ -1401,7 +1457,7 @@ window.takeBagFood = async () => {
                     <div class="card-bg rust-border rounded p-3 flex flex-col justify-between gap-2 ${p.built ? 'opacity-70 border-emerald-700' : ''}">
                         <div>
                             <div class="flex items-center justify-between gap-2">
-                                <h3 class="font-bold text-sm text-amber-200">${p.name}</h3>
+                                <h3 class="font-bold text-sm text-amber-200">${p.id === 'pompe' ? 'Percolateur géant' : p.name}</h3>
                                 <span class="text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">+${p.def} DEF</span>
                             </div>
                             <p class="text-[11px] text-[#a39581] mt-1">${p.desc}</p>
@@ -1439,6 +1495,8 @@ window.takeBagFood = async () => {
 
         function showZone(tile) {
             const zones = [
+                [tile.poiType === 'prairie', '🌾', 'PRAIRIE', '#4d7c0f'],
+                [tile.poiType === 'osteo', '🩺', "CABINET D'OSTÉOPATHIE", '#0369a1'],
                 [tile.isTown, '🏛️', 'BASTION (zone sûre)', '#047857'],
                 [tile.poiType === 'sncf_depot', '🚂', 'DÉPÔT SNCF', '#1d4ed8'],
                 [tile.poiType === 'cat_bar', '🐱', 'BAR À CHATS', '#be185d'],
@@ -1481,12 +1539,13 @@ window.takeBagFood = async () => {
             if (me) {
                 const cur = tiles.find(t => t.x === me.x && t.y === me.y);
                 if (cur) {
-                    const hereNames = players.filter(p => p.status !== 'Mort' && p.x === cur.x && p.y === cur.y).map(p => p.name).join(', ') || 'Personne';
+                    const hereNames = players.filter(p => p.status !== 'Mort' && p.x === cur.x && p.y === cur.y).map(nameTag).join(', ') || 'Personne';
                     document.getElementById('tile-coords').textContent = `Coordonnées : (${cur.x - 4}, ${cur.y - 4})${cur.isTown ? ' — Ville' : ''}`;
                     showZone(cur);
+                    renderActions(me, cur);
                     document.getElementById('tile-zombies').textContent = cur.zombies;
                     document.getElementById('tile-scavenged').textContent = cur.isTown ? 'Ville' : (cur.scavenged ? 'Épuisée' : 'À fouiller');
-                    document.getElementById('tile-players').textContent = hereNames;
+                    document.getElementById('tile-players').innerHTML = hereNames;
                     document.getElementById('btn-scavenge').disabled = cur.isTown || cur.scavenged;
                     document.getElementById('btn-fight').classList.toggle('hidden', cur.zombies <= 0);
                 }
@@ -1511,7 +1570,7 @@ window.takeBagFood = async () => {
                                 ${p.name.charAt(0).toUpperCase()}
                             </span>
                             <div>
-                                <p class="font-bold text-[#e7dcc8]">${p.name} ${p.uid === townData.hostUid ? '<span title="Fondateur">👑</span>' : ''}</p>
+                                <p class="font-bold text-[#e7dcc8]">${nameTag(p)} ${p.uid === townData.hostUid ? '<span title="Fondateur">👑</span>' : ''}</p>
                                 <p class="text-[10px] text-[#a39581]">${loc}</p>
                             </div>
                         </div>
