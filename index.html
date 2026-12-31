@@ -992,8 +992,100 @@ window.history.replaceState({}, '', url);
             await updateDoc(roomDocRef(currentRoomCode), { ...(inTown ? cost : {}), 'pony.fedDay': townData.day });
         };
         const parkPony = async () => {
+            if (townData.loic?.carrier === myPlayerId && !townData.loic.state) {
+                await updateDoc(roomDocRef(currentRoomCode), { loic: { state: 'town', day: townData.day, votes: {} } });
+                await postSystemMessage('🧔 Loïc est arrivé en ville. Votez pour le chantier où il doit travailler !');
+            }
             if (townData.pony?.rider === myPlayerId) await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': null, 'pony.place': 'town' });
         };
+
+        window.takeLoic = async () => {
+            await updateDoc(roomDocRef(currentRoomCode), { loic: { carrier: myPlayerId } });
+        };
+        const isGhoul = () => townData.loic?.state === 'town' && townData.day - townData.loic.day >= 2;
+
+        window.voteLoic = async (id) => {
+            if (getMe()?.status === 'Mort') return;
+            await updateDoc(roomDocRef(currentRoomCode), { ['loic.votes.' + myPlayerId]: id });
+        };
+
+        // Loïc travaille (6 PA) juste avant chacune des 2 attaques qui suivent son arrivée
+        function loicWork(tx, code, town) {
+            const l = town.loic;
+            if (l?.state !== 'town' || town.day - l.day >= 2) return '';
+            const count = {};
+            Object.values(l.votes || {}).forEach(id => {
+                if (town.projects.some(p => p.id === id && !p.built)) count[id] = (count[id] || 0) + 1;
+            });
+            const best = Math.max(0, ...Object.values(count));
+            const ties = Object.keys(count).filter(id => count[id] === best);
+            if (!ties.length) return '<p>🧔 Aucun vote : Loïc n\'a rien fait.</p>';
+            const proj = town.projects.find(p => p.id === ties[Math.floor(Math.random() * ties.length)]);
+            proj.paDone = Math.min(proj.paReq, proj.paDone + 6);
+            if (proj.paDone >= proj.paReq) {
+                if (Object.entries(proj.cost).every(([k, v]) => (town.bank[k] || 0) >= v)) {
+                    for (const [k, v] of Object.entries(proj.cost)) town.bank[k] -= v;
+                    proj.built = true;
+                } else proj.paDone = proj.paReq - 1;
+            }
+            tx.update(roomDocRef(code), { projects: town.projects, bank: town.bank });
+            return `<p>🧔 Loïc a travaillé sur : ${proj.name}${proj.built ? ' (terminé !)' : ''}.</p>`;
+        }
+
+        // La Goule retire 1 PA à un chantier par jour (réparable sans ressources)
+        function ghoulDamage(tx, code, town) {
+            if (town.loic?.state !== 'town' || town.day - town.loic.day < 2) return '';
+            const targets = town.projects.filter(p => p.built || p.paDone > 0);
+            if (!targets.length) return '';
+            const p = targets[Math.floor(Math.random() * targets.length)];
+            if (p.built) { p.built = false; p.damaged = true; p.paDone = p.paReq - 1; }
+            else p.paDone--;
+            tx.update(roomDocRef(code), { projects: town.projects });
+            return `<p>🧟 La Goule a abîmé : ${p.name} (-1 PA).</p>`;
+        }
+
+        window.throwCoffee = async () => {
+            const me = getMe();
+            if (!me || me.status === 'Mort' || me.x !== 4 || me.y !== 4) return showToast('Il faut être en ville.', 'danger');
+            if (townData.gatesClosed) return showToast('Ouvrez les portes pour qu\'elle puisse fuir !', 'danger');
+            if ((townData.bank.eau || 0) <= 0) return showToast('Plus de café en banque !', 'danger');
+            const code = currentRoomCode;
+            const gone = await runTransaction(db, async (tx) => {
+                const town = (await tx.get(roomDocRef(code))).data();
+                if (town.loic?.state !== 'town' || town.gatesClosed || !(town.bank.eau > 0)) return false;
+                const hits = (town.loic.hits || 0) + 1;
+                tx.update(roomDocRef(code), { 'bank.eau': town.bank.eau - 1, 'loic.hits': hits, 'loic.state': hits >= 3 ? 'gone' : 'town' });
+                return hits >= 3;
+            });
+            if (gone) {
+                await postSystemMessage('📷 La Goule s\'enfuit en laissant tomber une photo de la femme de Loïc.');
+                openModal('📷 Une photo tombe de sa poche', '<p style="font-size:60px;text-align:center">👩‍❤️‍👨</p><p>La femme de Loïc. Mordue, il a dû la tuer pour ne pas être dévoré. Son cœur ne s\'en est jamais remis.</p>');
+            }
+        };
+
+        function renderLoic() {
+            let box = document.getElementById('loic-box');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'loic-box';
+                document.getElementById('projects-grid').before(box);
+            }
+            const l = townData.loic;
+            if (!l?.state) { box.innerHTML = ''; return; }
+            const btn = (label, call) => `<button class="btn-action text-xs px-3 py-2 rounded font-bold" onclick="${call}">${label}</button>`;
+            let h;
+            if (l.state === 'gone') {
+                h = '<b>📷 La photo de la femme de Loïc</b><p>Il l\'aimait éperdument. Elle fut mordue, il dut la tuer… et son cœur se brisa.</p>';
+            } else if (isGhoul()) {
+                h = `<b>🧟 Loïc est devenu une Goule !</b><p>Ouvrez les portes et chaque jour elle abîme un chantier (-1 PA). Jetez-lui 3 cafés (${l.hits || 0}/3). Pensez à refermer les portes ensuite !</p>${btn('☕ Jeter un café', 'window.throwCoffee()')}`;
+            } else {
+                const mine = l.votes?.[myPlayerId];
+                const votes = Object.values(l.votes || {});
+                h = '<b>🧔 Loïc : 6 PA avant chaque attaque (2 jours)</b><p>Votez pour son chantier :</p>' +
+                    townData.projects.filter(p => !p.built).map(p => btn(`${mine === p.id ? '✅ ' : ''}${p.name} (${votes.filter(v => v === p.id).length})`, `window.voteLoic('${p.id}')`)).join(' ');
+            }
+            box.innerHTML = `<div class="card-bg rust-border rounded p-3 text-xs" style="margin-bottom:12px">${h}</div>`;
+        }
 
         function renderActions(me, tile) {
             let box = document.getElementById('extra-actions');
@@ -1018,6 +1110,10 @@ window.history.replaceState({}, '', url);
                     h += r ? `<span class="text-xs">🐴 Vous montez Nimiìpuù ${fed ? '(2 cases = 1 PA)' : '(affamé : vitesse normale)'}</span>` : btn('🐴 Monter Nimiìpuù', 'window.mountPony()');
                     if (!fed) h += btn('🥕 Nourrir (1 café + 1 nourriture)', 'window.feedPony()');
                 }
+            const l = townData.loic || {};
+                const carrier = l.carrier && playersMap[l.carrier]?.status !== 'Mort' ? l.carrier : null;
+                if (tile.poiType === 'nord_sur_erdre' && tile.scavenged && !l.state && !carrier) h += btn('🧔 Emmener Loïc', 'window.takeLoic()');
+                if (carrier === myPlayerId && !l.state) h += '<span class="text-xs">🧔 Loïc vous suit. Ramenez-le en ville !</span>';
             }
             box.innerHTML = h;
         }
@@ -1147,14 +1243,16 @@ window.takeBagFood = async () => {
             let finished = false;
             if (proj.paDone >= proj.paReq) {
                 let enough = true;
-                for (const [k, v] of Object.entries(proj.cost)) {
+                const cost = proj.damaged ? {} : proj.cost;
+                for (const [k, v] of Object.entries(cost)) {
                     if ((newBank[k] || 0) < v) enough = false;
                 }
                 if (!enough) {
                     await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { pa: me.pa }); // rembourse
                     return showToast('Ressources insuffisantes en banque pour achever ce chantier !', 'danger');
                 }
-                for (const [k, v] of Object.entries(proj.cost)) newBank[k] -= v;
+                for (const [k, v] of Object.entries(cost)) newBank[k] -= v;
+                proj.damaged = false;
                 proj.built = true;
                 finished = true;
             }
@@ -1233,7 +1331,7 @@ window.takeBagFood = async () => {
             const pool = ['bois', 'ferraille', 'eau', 'nourriture'];
             const item = pool[Math.floor(Math.random() * pool.length)];
             const qty = Math.floor(Math.random() * 2) + 1;
-            const special = { osteo: { seringue: 1 + Math.floor(Math.random() * 5), defib: 1, eau: 2 }, prairie: { bois: 4, eau: 3 } }[tile.poiType];
+            const special = { osteo: { seringue: 1 + Math.floor(Math.random() * 5), defib: 1, eau: 2 }, prairie: { bois: 4, eau: 3 } }[tile.poiType] || (tile.poiType && tile.poiLoot ? Object.fromEntries(Object.entries(tile.poiLoot).filter(([k, v]) => k !== 'surprise' && v > 0)) : null);
             const loot = special || { [item]: qty };
             const newBackpack = { ...me.backpack };
             for (const [k, v] of Object.entries(loot)) newBackpack[k] = (newBackpack[k] || 0) + v;
@@ -1326,6 +1424,7 @@ window.takeBagFood = async () => {
                 const snap = await tx.get(playerDocRef(code, d.id));
                 if (snap.exists()) players.push({ ...snap.data(), uid: d.id });
             }
+            const loicReport = loicWork(tx, code, town) + ghoulDamage(tx, code, town);
             const hordeSize = Math.floor(Math.random() * (town.hordeMax - town.hordeMin + 1)) + town.hordeMin;
             const totalDef = town.gatesClosed ? getTotalDefense(town) : 0;
             const report = [];
@@ -1367,7 +1466,7 @@ window.takeBagFood = async () => {
                 wellRations: hasPump ? 5 : 3,
                 hordeMin: Math.round((8 + nextDay * 4) * nextEvent.hordeMod),
                 hordeMax: Math.round((12 + nextDay * 6) * nextEvent.hordeMod),
-                lastReportHtml: report.join(''),
+                lastReportHtml: loicReport + report.join(''),
                 lastReportDay: town.day
             };
             if (auto) {
@@ -1446,6 +1545,7 @@ window.takeBagFood = async () => {
         }
 
         function renderProjects() {
+            renderLoic();
             const container = document.getElementById('projects-grid');
             container.innerHTML = (townData.projects || []).map(p => {
                 const pct = Math.min(100, Math.round((p.paDone / p.paReq) * 100));
@@ -1630,5 +1730,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 4</div>
 </body>
 </html>
