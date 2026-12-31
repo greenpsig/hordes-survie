@@ -969,6 +969,24 @@ window.history.replaceState({}, '', url);
         }
         function bubbles(dur, n, low) { for (let i = 0; i < n; i++) { const f = low + Math.random() * low; tone('sine', Math.random() * dur, 0.07, f, f * 1.8, 0.12); } }
         const sounds = {
+            sip: () => {
+                // aspiration : petites bouffées de liquide de plus en plus aiguës, puis « haa »
+                for (let i = 0; i < 14; i++) tone('sine', i * 0.06, 0.06, 300 + i * 45, 500 + i * 60, 0.07);
+                setTimeout(() => hiss(0.8, 2500, 0.07), 0);
+                const c = ctx(), t = c.currentTime + 1.1;
+                [800, 1200].forEach(freq => {
+                    const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+                    o.type = 'sawtooth'; o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(110, t + 0.8);
+                    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 5;
+                    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.25, t + 0.1); g.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
+                    o.connect(f).connect(g).connect(c.destination); o.start(t); o.stop(t + 0.8);
+                });
+            },
+            chips: () => {
+                // le paquet qui se froisse, puis « schonf » : la chips qui craque
+                for (let i = 0; i < 18; i++) setTimeout(() => hiss(0.03, 4000 + Math.random() * 3000, 0.25), i * 35 + Math.random() * 25);
+                [900, 1100, 1280].forEach((ms, k) => setTimeout(() => { hiss(0.09, 1800 - k * 300, 0.7); tone('square', 0, 0.04, 220, 80, 0.12); }, ms));
+            },
             horse: () => { tone('sawtooth', 0, 1.1, 1100, 350, 0.12, [13, 120]); tone('sawtooth', 1.15, 0.25, 250, 150, 0.08); },
             coffee: () => { hiss(2, 1200, 0.12); bubbles(2, 30, 250); },
             fart: () => tone('sawtooth', 0, 0.8, 110, 55, 0.25, [28, 35]),
@@ -1021,8 +1039,8 @@ window.history.replaceState({}, '', url);
             else return showToast('Plus de café dans votre sac !', 'danger');
             if (cups >= 1) up.stain = Math.random() < 0.5 ? '#facc15' : '#a0522d';
             await updateDoc(playerDocRef(currentRoomCode, myPlayerId), up);
-            playSound('scavenge');
-            if (cups >= 1) sounds[up.stain === '#facc15' ? 'pee' : 'fart']();
+            sounds.sip();
+            if (cups >= 1) setTimeout(sounds[up.stain === '#facc15' ? 'pee' : 'fart'], 2200);
             if (cups >= 1) openModal('☕ Un café de trop...', '<p>Entre faire pipi ou caca, vous avez dû choisir…</p>');
             else showToast('Café bu (+6 PA) !', 'success');
         };
@@ -1214,16 +1232,16 @@ window.history.replaceState({}, '', url);
           backpack: nextBp,
           pa: Math.min(8, (me.pa || 0) + 2)
         });
-        playSound('scavenge');
-        return showToast('Ration du sac consommée (+2 PA) !', 'success');
+        
+        return sounds.chips(), showToast('Ration du sac consommée (+2 PA) !', 'success');
       }
     } else if (bp && (bp.nourriture || 0) > 0) {
       await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
         'backpack.nourriture': (bp.nourriture || 0) - 1,
         pa: Math.min(8, (me.pa || 0) + 2)
       });
-      playSound('scavenge');
-      return showToast('Ration du sac consommée (+2 PA) !', 'success');
+      
+      return sounds.chips(), showToast('Ration du sac consommée (+2 PA) !', 'success');
     }
 
     // 2) Fallback sur l'ancien champ bagFood
@@ -1234,8 +1252,8 @@ window.history.replaceState({}, '', url);
       bagFood: (me.bagFood || 0) - 1,
       pa: Math.min(8, (me.pa || 0) + 2)
     });
-    playSound('scavenge');
-    return showToast('Ration du sac consommée (+2 PA) !', 'success');
+    
+    return sounds.chips(), showToast('Ration du sac consommée (+2 PA) !', 'success');
   }
 
   // En ville : consommation depuis la banque
@@ -1247,8 +1265,8 @@ window.history.replaceState({}, '', url);
   await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
     pa: Math.min(8, (me.pa || 0) + 2)
   });
-  playSound('scavenge');
-  return showToast('Nourriture consommée (+2 PA) !', 'success');
+  
+  return sounds.chips(), showToast('Nourriture consommée (+2 PA) !', 'success');
 };
             window.takeBagWater = async () => {
   const me = getMe();
@@ -1900,6 +1918,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
-<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 6</div>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 7</div>
 </body>
 </html>
