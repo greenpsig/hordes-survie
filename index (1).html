@@ -1,0 +1,1634 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hordes — Projet Cendre (Multijoueur)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        /* Palette et esthétique post-apocalyptique parchemin / rouille / charbon */
+        :root {
+            --bg-dark: #14110f;
+            --bg-panel: #211c18;
+            --bg-card: #2c241f;
+            --border-rust: #5c4033;
+            --accent-amber: #d97706;
+            --accent-blood: #991b1b;
+            --text-parchment: #e7dcc8;
+            --text-muted: #a39581;
+        }
+
+       #world-grid {
+  width: 100%;
+  max-width: 100%;
+}
+#world-grid > button,
+#world-grid > div {
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  min-height: 32px;
+  font-size: 10px;
+}
+@media (min-width: 640px) {
+  #world-grid > button,
+  #world-grid > div {
+    min-height: 48px;
+    font-size: 12px;
+  }
+}
+        
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-parchment);
+            font-family: 'Courier Prime', monospace;
+            background-image: radial-gradient(circle at 50% 0%, #2d201a 0%, #100d0b 85%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3, .font-serif-title {
+            font-family: 'Playfair Display', serif;
+        }
+
+        .rust-border {
+            border: 1px solid var(--border-rust);
+            box-shadow: inset 0 1px 0 rgba(217, 119, 6, 0.12), 0 4px 12px rgba(0, 0, 0, 0.55);
+        }
+
+        .panel-bg { background-color: var(--bg-panel); }
+        .card-bg { background-color: var(--bg-card); }
+
+        .btn-action {
+            background: linear-gradient(180deg, #4a3525 0%, #2e2016 100%);
+            border: 1px solid #785233;
+            color: #f3e8d2;
+            transition: all 0.15s ease;
+        }
+        .btn-action:hover:not(:disabled) {
+            background: linear-gradient(180deg, #634630 0%, #3d2b1d 100%);
+            border-color: #d97706;
+            transform: translateY(-1px);
+        }
+        .btn-action:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .btn-danger {
+            background: linear-gradient(180deg, #7f1d1d 0%, #450a0a 100%);
+            border: 1px solid #b91c1c;
+            color: #fee2e2;
+            transition: all 0.15s ease;
+        }
+        .btn-danger:hover:not(:disabled) {
+            background: linear-gradient(180deg, #991b1b 0%, #5c0c0c 100%);
+            box-shadow: 0 0 14px rgba(220, 38, 38, 0.4);
+        }
+
+        /* Scrollbar personnalisée */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #1a1512; }
+        ::-webkit-scrollbar-thumb { background: #5c4033; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #d97706; }
+
+        @keyframes shake {
+            0%, 100% { transform: translate(0, 0); }
+            15% { transform: translate(-6px, 3px); }
+            30% { transform: translate(6px, -4px); }
+            45% { transform: translate(-5px, -2px); }
+            60% { transform: translate(5px, 3px); }
+            75% { transform: translate(-3px, 1px); }
+        }
+        .animate-shake { animation: shake 0.5s ease-in-out; }
+
+        .map-cell {
+            aspect-ratio: 1 / 1;
+            transition: all 0.15s ease;
+        }
+        .map-cell:hover {
+            border-color: #d97706;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body class="flex flex-col">
+
+    <!-- Conteneur de Toasts (remplace alert) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+    <!-- =================================================================
+         ÉCRAN 1 : LOBBY / CONNEXION
+    ================================================================== -->
+    <div id="lobby-screen" class="min-h-screen flex items-center justify-center p-4">
+        <div class="panel-bg rust-border rounded-xl max-w-md w-full p-6 sm:p-8 space-y-6 shadow-2xl">
+            <div class="text-center space-y-2">
+                <div class="w-16 h-16 mx-auto rounded-lg bg-[#7f1d1d] border-2 border-[#d97706] flex items-center justify-center text-3xl shadow-inner">
+                    ☣️
+                </div>
+                <h1 class="text-2xl sm:text-3xl font-black text-[#e7dcc8] tracking-wide">
+                    PROJET CENDRE
+                </h1>
+                <p class="text-xs text-[#d97706] uppercase tracking-widest">
+                    Survie Coopérative — Multijoueur en temps réel
+                </p>
+            </div>
+
+            <div id="auth-status" class="text-center text-xs text-amber-300 bg-[#181412] border border-[#5c4033] rounded py-1.5 px-3">
+                Connexion au réseau de la ville...
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label for="input-pseudo" class="block text-xs text-[#a39581] uppercase mb-1">Votre pseudo de survivant</label>
+                    <input id="input-pseudo" type="text" maxlength="16" placeholder="Ex: Marc, Chloé, Survivant42..."
+                        class="w-full bg-[#14100e] border border-[#5c4033] focus:border-amber-500 rounded px-3 py-2.5 text-sm text-[#e7dcc8] outline-none">
+                </div>
+
+                <!-- Option 1 : Créer une ville -->
+                <button id="btn-create-town" onclick="window.createTown()" class="btn-action w-full py-3 rounded-lg font-bold text-sm tracking-wide flex items-center justify-center gap-2">
+                    🏛️ Créer une nouvelle ville
+                </button>
+
+                <div class="flex items-center gap-2 text-xs text-[#a39581]">
+                    <div class="flex-1 h-px bg-[#5c4033]/60"></div>
+                    <span>OU</span>
+                    <div class="flex-1 h-px bg-[#5c4033]/60"></div>
+                </div>
+
+                <!-- Option 2 : Rejoindre une ville -->
+                <div class="space-y-2">
+                    <label for="input-code" class="block text-xs text-[#a39581] uppercase">Rejoindre avec un code (6 caractères)</label>
+                    <button id="btn-resume-last" type="button" onclick="resumeLastTown()" class="hidden w-full mb-2 py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm border-2 border-amber-200 shadow-lg shadow-amber-950/60 transition cursor-pointer">
+  ⚡ Reprendre la dernière ville : <span id="last-room-label" class="underline"></span>
+</button>
+                    <div class="flex gap-2">
+                        
+                        <input id="input-code" type="text" maxlength="6" placeholder="CENDRE"
+                            class="flex-1 bg-[#14100e] border border-[#5c4033] focus:border-amber-500 rounded px-3 py-2.5 text-sm uppercase tracking-widest text-amber-300 font-bold text-center outline-none">
+                        <button id="btn-join-town" onclick="window.joinTown()" class="btn-action px-4 py-2.5 rounded-lg font-bold text-sm">
+                            Rejoindre
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-[11px] text-[#a39581] text-center border-t border-[#5c4033]/50 pt-3">
+                Créez une ville puis partagez le <strong class="text-amber-300">code à 6 caractères</strong> à vos amis sur Discord !
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================
+         ÉCRAN 2 : JEU PRINCIPAL (MASQUÉ TANT QUE NON CONNECTÉ À UNE VILLE)
+    ================================================================== -->
+    <div id="game-screen" class="hidden flex-col min-h-screen">
+
+        <!-- Barre d'état supérieure -->
+        <header class="sticky top-0 z-30 bg-[#14100e]/95 backdrop-blur border-b border-[#5c4033] px-3 py-2 shadow-lg">
+            <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded bg-[#7f1d1d] border border-[#d97706] flex items-center justify-center text-lg shadow-inner">
+                        ☣️
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h1 class="text-base sm:text-lg font-bold text-[#e7dcc8] tracking-wide leading-none">
+                                PROJET CENDRE
+                            </h1>
+                            <!-- Code de la ville + Copier -->
+                            <div class="flex items-center gap-1 bg-[#2a1f16] border border-[#d97706]/60 rounded px-2 py-0.5">
+                                <span class="text-[10px] text-[#a39581]">CODE:</span>
+                                <span id="header-room-code" class="text-xs font-bold text-amber-300 tracking-widest">------</span>
+                                <button onclick="window.copyRoomCode()" class="ml-1 text-[10px] bg-[#4a3525] hover:bg-[#634630] border border-[#785233] text-amber-100 rounded px-1.5 py-0.5 transition" title="Copier le code pour Discord">
+                                    📋 Copier
+                                </button>
+                            </div>
+                        </div>
+                        <p class="text-[11px] text-[#d97706] uppercase tracking-widest mt-0.5">
+                            Jour <span id="stat-day">1</span> — <span id="stat-event">Ciel dégagé</span>
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Indicateurs clés -->
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-3 text-xs">
+                    <div class="bg-[#241e1a] border border-[#5c4033] rounded px-2.5 py-1 flex items-center gap-1" title="Vos Points d'Action">
+                        <span class="text-amber-500">⚡</span>
+                        <span class="font-bold text-amber-200"><span id="stat-pa">6</span>/6 PA</span>
+                    </div>
+                    <div class="bg-[#241e1a] border border-[#5c4033] rounded px-2.5 py-1 flex items-center gap-1" title="Défenses de la ville">
+                        <span class="text-emerald-400">🛡️</span>
+                        <span class="font-bold text-emerald-300"><span id="stat-def">10</span> DEF</span>
+                    </div>
+                    <div class="bg-[#2a1616] border border-[#7f1d1d] rounded px-2.5 py-1 flex items-center gap-1" title="Estimation de la horde ce soir">
+                        <span class="text-red-400">💀</span>
+                        <span class="font-bold text-red-300">Horde: <span id="stat-horde">8–12</span></span>
+                    </div>
+                    <div class="bg-[#241e1a] border border-[#5c4033] rounded px-2.5 py-1 flex items-center gap-1" title="État des portes">
+                        <span>🚪</span>
+                        <span id="stat-gate-text" class="font-bold text-emerald-400">FERMÉES</span>
+                    </div>
+                    <button id="btn-sound" onclick="window.toggleSound()" class="bg-[#241e1a] border border-[#5c4033] hover:border-amber-500 rounded px-2 py-1 text-xs" title="Activer/Couper le son">
+                        🔊
+                    </button>
+                    <button onclick="window.leaveTown()" class="bg-[#241e1a] border border-[#5c4033] hover:border-red-500 rounded px-2 py-1 text-[11px] text-[#a39581] hover:text-red-300" title="Quitter vers le lobby">
+                        Quitter
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Contenu Principal -->
+        <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+            <!-- Colonne Gauche : État joueur + Onglets (8 cols) -->
+            <section class="lg:col-span-8 min-w-0 flex flex-col gap-4">
+
+                <!-- État du joueur & Actions rapides -->
+                <div class="panel-bg rust-border rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span class="px-2 py-0.5 rounded bg-[#3d2b1d] border border-[#785233] text-amber-200 font-bold" id="player-name-badge">
+                            Survivant
+                        </span>
+                        <span class="px-2 py-0.5 rounded bg-[#2c241f] border border-[#5c4033] text-[#e7dcc8]" id="player-location">
+                            📍 En Ville
+                        </span>
+                        <span id="player-status-badge" class="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
+                            En forme (100 PV)
+                        </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button onclick="window.consumeWater()" id="btn-drink" class="btn-action text-xs px-2.5 py-1.5 rounded flex items-center gap-1" title="Boire 1 Café de la banque (+6 PA, 1x/jour)">
+                            ☕ Boire (+6 PA)
+                        </button>
+                        <button onclick="window.consumeFood()" id="btn-eat" class="btn-action text-xs px-2.5 py-1.5 rounded flex items-center gap-1" title="Manger 1 Nourriture (+2 PA)">
+                            🥫 Manger (+2 PA)
+                        </button>
+                        <button onclick="window.toggleGate()" id="btn-toggle-gate" class="btn-action text-xs px-2.5 py-1.5 rounded flex items-center gap-1" title="Ouvrir/Fermer les portes (1 PA)">
+                            🚪 Portes (1 PA)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Onglets de navigation -->
+                <div class="flex gap-1.5 overflow-x-auto pb-1">
+                    <button onclick="window.switchTab('town')" id="tab-town" class="px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#211c18] text-amber-400">
+                        🏛️ La Ville & Chantiers
+                    </button>
+                    <button onclick="window.switchTab('bank')" id="tab-bank" class="px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#14110f] text-[#a39581] hover:text-amber-200">
+                        📦 Banque & Cafetière
+                    </button>
+                    <button onclick="window.switchTab('map')" id="tab-map" class="px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#14110f] text-[#a39581] hover:text-amber-200">
+                        🗺️ Outre-Monde (10x10)
+                    </button>
+                </div>
+
+                <!-- Conteneur de l'onglet actif -->
+                <div class="panel-bg rust-border rounded-b-lg rounded-tr-lg p-4 -mt-4 min-h-[420px]">
+
+                    <!-- ONGLET 1 : LA VILLE & CHANTIERS -->
+                    <div id="view-town" class="space-y-4">
+                        <div class="border-b border-[#5c4033]/60 pb-3">
+                            <h2 class="text-lg font-bold text-amber-200">Chantiers de Défense Collectifs</h2>
+                            <p class="text-xs text-[#a39581]">Investissez vos PA et les ressources de la banque pour survivre à l'assaut de minuit.</p>
+                        </div>
+                        <div id="projects-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <!-- Injecté par JS -->
+                        </div>
+                    </div>
+
+                    <!-- ONGLET 2 : BANQUE & PUITS -->
+                    <div id="view-bank" class="hidden space-y-4">
+                        <div class="flex flex-wrap gap-2 mt-3">
+  <button type="button" onclick="window.takeBagWater()" class="px-3 py-1.5 rounded bg-sky-900/70 border border-sky-500 text-sky-100 text-xs font-bold">
+    🎒 Sac : +1 Café
+  </button>
+  <button type="button" onclick="window.takeBagFood()" class="px-3 py-1.5 rounded bg-amber-900/70 border border-amber-500 text-amber-100 text-xs font-bold">
+    🎒 Sac : +1 Ration
+  </button>
+</div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#5c4033]/60 pb-3">
+                            <div>
+                                <h2 class="text-lg font-bold text-amber-200">Banque Partagée & Cafetière</h2>
+                                <p class="text-xs text-[#a39581]">Stock commun de tous les survivants. Pensez à rationner !</p>
+                            </div>
+                            <button onclick="window.drawWater()" id="btn-well" class="btn-action text-xs px-3 py-2 rounded font-bold">
+                                ☕ Faire couler un café (+1 Café)
+                            </button>
+                        </div>
+                        <div class="text-xs text-[#a39581] bg-[#181412] border border-[#5c4033] rounded px-3 py-2">
+                            Réserve de la cafetière aujourd'hui : <span id="well-rations" class="font-bold text-sky-300">0</span> ration(s) restante(s)
+                        </div>
+                        <div id="bank-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <!-- Injecté par JS -->
+                        </div>
+                    </div>
+
+                    <!-- ONGLET 3 : OUTRE-MONDE -->
+                    <div id="view-map" class="hidden space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#5c4033]/60 pb-3">
+                            <div>
+                                <h2 class="text-lg font-bold text-amber-200">Carte de l'Outre-Monde (10x10)</h2>
+                                <p class="text-xs text-[#a39581]">Cliquez sur une case adjacente (1 PA). Vos amis apparaissent avec leurs initiales !</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <button onclick="window.scavengeTile()" id="btn-scavenge" class="btn-action text-xs px-3 py-2 rounded font-bold disabled:opacity-40">
+                                    🔍 Fouiller (1 PA)
+                                </button>
+                                <button onclick="window.returnToTown()" id="btn-return" class="btn-action text-xs px-3 py-2 rounded font-bold hidden">
+                                    🏠 Rentrer en Ville
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                            <!-- Grille 10x10 -->
+                            <div class="lg:col-span-8 min-w-0">
+                                <div class="overflow-x-auto pb-1">
+  <div id="world-grid" class="grid grid-cols-10 gap-1 bg-[#14100e] p-2 rounded border border-[#5c4033]"></div>
+</div>
+                                    <!-- Injecté par JS -->
+                                </div>
+                            </div>
+                            <!-- Infos case actuelle -->
+                            <div class="md:col-span-4 card-bg rust-border rounded p-3 space-y-2 text-xs">
+                                <h3 class="font-bold text-amber-300 text-sm border-b border-[#5c4033] pb-1">Zone Actuelle</h3>
+                                <p id="tile-coords" class="text-[#e7dcc8]">Coordonnées : (0, 0) — Ville</p>
+                                <p id="tile-desc" class="text-[#a39581] italic">À l'abri derrière les murs.</p>
+                                <div class="pt-2 space-y-1">
+                                    <p>Zombies présents : <span id="tile-zombies" class="font-bold text-red-400">0</span></p>
+                                    <p>État de fouille : <span id="tile-scavenged" class="font-bold text-amber-300">Ville</span></p>
+                                    <p>Joueurs ici : <span id="tile-players" class="font-bold text-sky-300">-</span></p>
+                                </div>
+                                <div class="pt-2 border-t border-[#5c4033]/50">
+                                    <p class="text-[11px] text-[#a39581] mb-1">Votre sac à dos (déposé au retour) :</p>
+                                    <p id="backpack-summary" class="text-[11px] text-amber-200">Vide</p>
+                                </div>
+                                <button onclick="window.fightZombiesHere()" id="btn-fight" class="btn-danger w-full py-1.5 rounded text-xs font-bold mt-2 hidden">
+                                    ⚔️ Combattre (1 PA)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+
+                <!-- Bouton Passer la nuit -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <button onclick="window.showLastReport()" id="btn-last-report" class="btn-action px-4 py-2.5 rounded-lg text-xs font-bold hidden">
+                        📜 Voir le dernier rapport de nuit
+                    </button>
+                    <button onclick="window.triggerNightAttack()" id="btn-night" class="btn-danger w-full sm:w-auto px-6 py-3 rounded-lg font-bold text-sm sm:text-base tracking-wide shadow-lg flex items-center justify-center gap-2 ml-auto">
+                        🌙 Passer à minuit (Attaque de la horde)
+                    </button>
+                </div>
+            </section>
+
+            <!-- Colonne Droite : Citoyens & Forum (4 cols) -->
+            <aside class="lg:col-span-4 min-w-0 flex flex-col gap-4">
+
+                <!-- Liste des Citoyens (Joueurs réels) -->
+                <div class="panel-bg rust-border rounded-lg p-3 space-y-2.5">
+                    <div class="flex items-center justify-between border-b border-[#5c4033]/60 pb-2">
+                        <h2 class="text-base font-bold text-amber-200">Citoyens (<span id="alive-count">1</span>/<span id="total-count">1</span>)</h2>
+                        <span class="text-[11px] text-emerald-400">● Synchronisé</span>
+                    </div>
+                    <div id="citizens-list" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        <!-- Injecté par JS -->
+                    </div>
+                </div>
+
+                <!-- Forum / Radio en temps réel -->
+                <div class="panel-bg rust-border rounded-lg p-3 flex flex-col flex-1 min-h-[340px]">
+                    <div class="flex items-center justify-between border-b border-[#5c4033]/60 pb-2 mb-2">
+                        <h2 class="text-base font-bold text-amber-200">📻 Radio & Forum</h2>
+                        <span class="text-[10px] uppercase tracking-wider px-1.5 py-0.5 bg-[#3d2b1d] text-amber-300 rounded">En direct</span>
+                    </div>
+
+                    <!-- Messages -->
+                    <div id="forum-log" class="flex-1 overflow-y-auto space-y-2 text-xs pr-1 mb-3 max-h-64 lg:max-h-80">
+                        <!-- Injecté par JS -->
+                    </div>
+
+                    <!-- Ordres tactiques rapides -->
+                    <div class="space-y-2 border-t border-[#5c4033]/60 pt-2">
+                        <p class="text-[11px] text-[#a39581]">Messages tactiques rapides :</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-1.5">
+                            <button onclick="window.sendQuickChat('🔨 Tous aux chantiers !')" class="btn-action text-[11px] px-2 py-1.5 rounded text-left truncate">
+                                🔨 Tous aux chantiers !
+                            </button>
+                            <button onclick="window.sendQuickChat('🔍 Partez fouiller !')" class="btn-action text-[11px] px-2 py-1.5 rounded text-left truncate">
+                                🔍 Partez fouiller !
+                            </button>
+                            <button onclick="window.sendQuickChat('🚪 Fermez les portes !')" class="btn-action text-[11px] px-2 py-1.5 rounded text-left truncate">
+                                🚪 Fermez les portes !
+                            </button>
+                        </div>
+                        <form onsubmit="window.sendCustomMessage(event)" class="flex gap-1.5 pt-1">
+                            <input id="chat-input" type="text" maxlength="160" placeholder="Écrire à la ville..." class="flex-1 bg-[#14100e] border border-[#5c4033] focus:border-amber-500 rounded px-2.5 py-1.5 text-xs text-[#e7dcc8] outline-none">
+                            <button type="submit" class="btn-action px-3 py-1.5 rounded text-xs font-bold">OK</button>
+                        </form>
+                    </div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- Modale Rapport de Nuit / Fin de partie -->
+    <div id="modal-overlay" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="panel-bg rust-border rounded-lg max-w-lg w-full p-5 shadow-2xl space-y-4">
+            <h2 id="modal-title" class="text-2xl font-bold text-red-400 border-b border-[#5c4033] pb-2">
+                Rapport de l'Attaque
+            </h2>
+            <div id="modal-body" class="text-xs sm:text-sm space-y-2 max-h-72 overflow-y-auto text-[#e7dcc8] leading-relaxed">
+                <!-- Injecté par JS -->
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t border-[#5c4033]">
+                <button id="modal-btn-close" onclick="window.closeModal()" class="btn-action px-4 py-2 rounded text-sm font-bold">
+                    Fermer
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================
+         LOGIQUE MULTIJOUEUR FIREBASE (Firestore + Auth)
+    ================================================================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuration globale fournie par l'environnement
+        const appId = 'default-app-id';
+        const firebaseConfig = {
+  apiKey: "AIzaSyAoazJ81ZoONlndWHLwaiTrn894jfD6Sg0",
+  authDomain: "hordes--projet-cendre.firebaseapp.com",
+  databaseURL: "https://hordes--projet-cendre-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "hordes--projet-cendre",
+  storageBucket: "hordes--projet-cendre.firebasestorage.app",
+  messagingSenderId: "387404070635",
+  appId: "1:387404070635:web:2f2e5da802a553fa9988ae"
+};
+
+        let app, auth, db;
+        let currentUser = null;
+        let myPlayerId = null;
+        let currentRoomCode = null;
+        let myPseudo = '';
+        let unsubTown = null;
+        let unsubPlayers = null;
+        let unsubChat = null;
+
+        let townData = null;
+        let playersMap = {};
+        let chatMessages = [];
+        let lastSeenNightDay = 0;
+
+        const RESOURCES_META = {
+            bois: { label: 'Bois', icon: '🪵' },
+            ferraille: { label: 'Ferraille', icon: '🔩' },
+            eau: { label: 'Café', icon: '☕' },
+            seringue: { label: 'Seringue', icon: '💉' },
+            defib: { label: 'Défibrillateur', icon: '⚡' },
+            nourriture: { label: 'Nourriture', icon: '🥫' }
+        };
+
+        const INITIAL_PROJECTS = [
+            { id: 'muraille', name: 'Muraille renforcée', desc: 'Renforce les remparts principaux.', def: 12, paReq: 6, paDone: 0, cost: { bois: 4, ferraille: 2 }, built: false },
+            { id: 'tranchee', name: 'Tranchée', desc: 'Ralentit la progression des morts.', def: 15, paReq: 8, paDone: 0, cost: { bois: 3, ferraille: 3 }, built: false },
+            { id: 'barbeles', name: 'Fils barbelés', desc: 'Déchire la horde aux portes.', def: 10, paReq: 5, paDone: 0, cost: { ferraille: 3 }, built: false },
+            { id: 'pompe', name: 'Percolateur géant', desc: '+2 Cafés à la cafetière chaque matin.', def: 5, paReq: 6, paDone: 0, cost: { ferraille: 3, bois: 2 }, built: false },
+            { id: 'guet', name: 'Tour de guet', desc: 'Protège les murs et améliore la vue.', def: 14, paReq: 7, paDone: 0, cost: { bois: 5, ferraille: 2 }, built: false }
+        ];
+
+        const EVENTS = [
+            { name: 'Ciel dégagé', hordeMod: 1.0 },
+            { name: 'Tempête de sable', hordeMod: 1.15 },
+            { name: 'Horde enragée', hordeMod: 1.35 },
+            { name: 'Brume toxique', hordeMod: 1.1 }
+        ];
+
+        /* -----------------------------------------------------------------
+           AUDIO PROCÉDURAL
+        ----------------------------------------------------------------- */
+        let audioCtx = null;
+        let soundEnabled = true;
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                if (type === 'click') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(320, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.06);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+                    osc.start(now); osc.stop(now + 0.07);
+                } else if (type === 'build') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.setValueAtTime(240, now + 0.08);
+                    gain.gain.setValueAtTime(0.06, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+                    osc.start(now); osc.stop(now + 0.19);
+                } else if (type === 'scavenge') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(420, now);
+                    osc.frequency.exponentialRampToValueAtTime(620, now + 0.12);
+                    gain.gain.setValueAtTime(0.06, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                    osc.start(now); osc.stop(now + 0.16);
+                } else if (type === 'attack') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(110, now);
+                    osc.frequency.exponentialRampToValueAtTime(42, now + 0.55);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+                    osc.start(now); osc.stop(now + 0.62);
+                }
+            } catch (e) {}
+        }
+
+        window.toggleSound = () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('btn-sound').textContent = soundEnabled ? '🔊' : '🔇';
+        };
+
+        /* -----------------------------------------------------------------
+           UI HELPERS
+        ----------------------------------------------------------------- */
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const colors = {
+                info: 'bg-[#2c241f] border-amber-500 text-amber-100',
+                success: 'bg-emerald-950 border-emerald-500 text-emerald-100',
+                danger: 'bg-red-950 border-red-500 text-red-100'
+            };
+            el.className = `pointer-events-auto border-l-4 px-3 py-2 rounded shadow-lg text-xs transition-all duration-300 ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3200);
+        }
+
+        window.switchTab = (tab) => {
+            playSound('click');
+            ['town', 'bank', 'map'].forEach(t => {
+                document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+                const btn = document.getElementById(`tab-${t}`);
+                btn.className = t === tab
+                    ? 'px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#211c18] text-amber-400'
+                    : 'px-3 sm:px-4 py-2 rounded-t-lg text-xs sm:text-sm font-bold border border-b-0 border-[#5c4033] bg-[#14110f] text-[#a39581] hover:text-amber-200';
+            });
+        };
+
+        window.copyRoomCode = () => {
+            if (!currentRoomCode) return;
+            const temp = document.createElement('input');
+            temp.value = currentRoomCode;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            showToast(`Code "${currentRoomCode}" copié ! Partagez-le sur Discord.`, 'success');
+        };
+
+        window.closeModal = () => {
+            const o = document.getElementById('modal-overlay');
+            o.classList.add('hidden'); o.classList.remove('flex');
+        };
+
+        function openModal(title, htmlBody) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-body').innerHTML = htmlBody;
+            const o = document.getElementById('modal-overlay');
+            o.classList.remove('hidden'); o.classList.add('flex');
+        }
+
+        window.showLastReport = () => {
+            if (townData && townData.lastReportHtml) {
+                openModal(`Rapport de la Nuit ${townData.lastReportDay || ''}`, townData.lastReportHtml);
+            }
+        };
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            return code;
+        }
+
+        function generateMapFlat() {
+  const size = 10;
+  const center = 4; // ville en (4, 4) sur une grille 0..9
+  const descs = [
+    'Désert de cendres balayé par le vent.',
+    'Carcasse de voiture rouillée.',
+    'Ruines d\'une vieille ferme.',
+    'Ancien entrepôt effondré.',
+    'Cratère d\'obus poussiéreux.',
+    'Station-service pillée.'
+  ];
+
+  // Coordonnées fixes (ou ajustables) des 3 points d'intérêt
+  const pois = {
+    '4,6': { poiType: 'prairie', poiName: 'Prairie', desc: 'Prairie — De l\'herbe, du bois, du café sauvage… et un poney.', loot: {} },
+    '7,7': { poiType: 'osteo', poiName: 'Cabinet d\'ostéopathie', desc: 'Cabinet d\'ostéopathie — Des tiroirs pleins de matériel.', loot: {} },
+    '2,4': {
+      poiType: 'sncf_depot',
+      poiName: 'Dépôt SNCF',
+      desc: 'Dépôt SNCF — Rails tordus, traverses et ferraille en masse.',
+      loot: { bois: 6, ferraille: 7, eau: 0, nourriture: 0 }
+    },
+    '6,3': {
+      poiType: 'cat_bar',
+      poiName: 'Bar à chats',
+      desc: 'Bar à chats — Gamelles intactes, croquettes et réserve de café.',
+      loot: { bois: 0, ferraille: 1, eau: 5, nourriture: 6 }
+    },
+    '9,0': {
+      poiType: 'nord_sur_erdre',
+      poiName: 'Nord-sur-Erdre',
+      desc: 'Nord-sur-Erdre — Loin au nord-est, un signal étrange attire les survivants.',
+      loot: { bois: 2, ferraille: 2, eau: 2, nourriture: 2, surprise: true }
+    }
+  };
+
+  const tiles = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dist = Math.abs(x - center) + Math.abs(y - center);
+      const isTown = (x === center && y === center);
+      const poi = pois[`${x},${y}`] || null;
+
+      tiles.push({
+        x,
+        y,
+        isTown,
+        poiType: poi ? poi.poiType : null,
+        poiName: poi ? poi.poiName : null,
+        poiLoot: poi ? poi.loot : null,
+        zombies: isTown ? 0 : Math.max(0, Math.floor(Math.random() * (dist + 1)) + (poi ? 2 : 0)),
+        scavenged: false,
+        desc: isTown
+          ? 'Bastion de Cendre — Zone sécurisée.'
+          : (poi ? poi.desc : descs[Math.floor(Math.random() * descs.length)])
+      });
+    }
+  }
+  return tiles;
+}
+
+        function getPlayerColor(uid) {
+            const palette = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#f97316'];
+            let hash = 0;
+            for (let i = 0; i < uid.length; i++) hash = uid.charCodeAt(i) + ((hash << 5) - hash);
+            return palette[Math.abs(hash) % palette.length];
+        }
+
+        function getTotalDefense(town = townData) {
+            if (!town) return 0;
+            let def = town.baseDef || 10;
+            (town.projects || []).forEach(p => { if (p.built) def += p.def; });
+            return def;
+        }
+
+        /* -----------------------------------------------------------------
+           INITIALISATION FIREBASE AUTH
+        ----------------------------------------------------------------- */
+        async function initFirebase() {
+            if (!firebaseConfig) {
+                document.getElementById('auth-status').textContent = 'Configuration Firebase absente.';
+                return;
+            }
+            try {
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+                document.getElementById('auth-status').textContent = '✅ Connecté au serveur — Prêt à survivre !';
+                document.getElementById('auth-status').className = 'text-center text-xs text-emerald-300 bg-emerald-950/50 border border-emerald-700 rounded py-1.5 px-3';
+            } catch (err) {
+                console.error(err);
+                document.getElementById('auth-status').textContent = '❌ Erreur de connexion réseau.';
+            }
+        }
+
+        function roomDocRef(code) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'towns', `town_${code}`);
+        }
+        function playerDocRef(code, uid) {
+            return doc(db, 'artifacts', appId, 'public', 'data', `town_${code}_players`, uid);
+        }
+        function playersColRef(code) {
+            return collection(db, 'artifacts', appId, 'public', 'data', `town_${code}_players`);
+        }
+        function chatColRef(code) {
+            return collection(db, 'artifacts', appId, 'public', 'data', `town_${code}_chat`);
+        }
+
+        async function postSystemMessage(text) {
+            if (!currentUser || !currentRoomCode) return;
+            await addDoc(chatColRef(currentRoomCode), {
+                author: 'Système',
+                text,
+                kind: 'system',
+                day: townData ? townData.day : 1,
+                ts: Date.now()
+            });
+        }
+
+        /* -----------------------------------------------------------------
+           LOBBY : CRÉER / REJOINDRE UNE VILLE
+        ----------------------------------------------------------------- */
+        window.createTown = async () => {
+            if (!currentUser) return showToast('Connexion en cours, patientez...', 'danger');
+            const pseudo = document.getElementById('input-pseudo').value.trim();
+            if (!pseudo) return showToast('Entrez votre pseudo.', 'danger');
+            myPseudo = pseudo;
+            const code = generateRoomCode();
+
+            const initialTown = {
+                code,
+                hostUid: currentUser.uid,
+                day: 1,
+                event: EVENTS[0].name,
+                baseDef: 10,
+                gatesClosed: true,
+                hordeMin: 8,
+                hordeMax: 12,
+                wellRations: 4,
+                bank: { bois: 6, ferraille: 5, eau: 4, nourriture: 4 },
+                projects: INITIAL_PROJECTS,
+                mapJson: JSON.stringify(generateMapFlat()),
+                lastReportHtml: '',
+                lastReportDay: 0,
+                createdAt: Date.now(),
+                lastMidnight: parisDate()
+            };
+
+            try {
+                await setDoc(roomDocRef(code), initialTown);
+                await joinRoomInternal(code, pseudo, true);
+            } catch (err) {
+                console.error(err);
+                showToast('Impossible de créer la ville.', 'danger');
+            }
+        };
+
+        window.joinTown = async () => {
+            if (!currentUser) return showToast('Connexion en cours, patientez...', 'danger');
+            const pseudo = document.getElementById('input-pseudo').value.trim();
+            if (!pseudo) return showToast('Entrez votre pseudo.', 'danger');
+            const code = document.getElementById('input-code').value.trim().toUpperCase();
+            if (code.length !== 6) return showToast('Entrez un code valide de 6 caractères.', 'danger');
+            myPseudo = pseudo;
+
+            try {
+                const snap = await getDoc(roomDocRef(code));
+                if (!snap.exists()) {
+                    return showToast(`Aucune ville trouvée avec le code "${code}".`, 'danger');
+                }
+                await joinRoomInternal(code, pseudo, false);
+            } catch (err) {
+                console.error(err);
+                showToast('Erreur en rejoignant la ville.', 'danger');
+            }
+        };
+
+        async function joinRoomInternal(code, pseudo, isCreator) {
+            currentRoomCode = code;
+            localStorage.setItem('cendre_last_room', code);
+localStorage.setItem('cendre_last_pseudo', pseudo);
+const url = new URL(window.location.href);
+url.searchParams.set('room', code);
+window.history.replaceState({}, '', url);
+            const wanted = pseudo.trim().toLowerCase();
+            const all = await getDocs(playersColRef(code));
+            const same = all.docs.filter(d => (d.data().name || '').trim().toLowerCase() === wanted);
+            const found = same.find(d => d.data().status !== 'Mort') || same[0];
+            if (found) {
+                myPlayerId = found.id;
+            } else {
+                const own = await getDoc(playerDocRef(code, currentUser.uid));
+                myPlayerId = own.exists() ? `${currentUser.uid}_${Date.now()}` : currentUser.uid;
+            }
+            const pRef = playerDocRef(code, myPlayerId);
+            const pSnap = await getDoc(pRef);
+            if (!pSnap.exists()) {
+                await setDoc(pRef, {
+                    uid: myPlayerId,
+                    name: pseudo,
+                    color: getPlayerColor(myPlayerId),
+                    hp: 100,
+                    status: 'En forme', // En forme, Blessé, Mort
+                    pa: 6,
+                    maxPa: 6,
+                    drankToday: false,
+                    x: 4,
+                    y: 4,
+                    backpack: { bois: 0, ferraille: 0, eau: 0, nourriture: 0 }
+                });
+                await addDoc(chatColRef(code), {
+                    author: 'Système',
+                    text: isCreator ? `🏛️ ${pseudo} a fondé la ville ${code}.` : `👋 ${pseudo} a rejoint le Bastion !`,
+                    kind: 'system',
+                    day: 1,
+                    ts: Date.now()
+                });
+            }
+
+            document.getElementById('lobby-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            document.getElementById('game-screen').classList.add('flex');
+            document.getElementById('header-room-code').textContent = code;
+            subscribeToRoom(code);
+        }
+
+        window.leaveTown = () => {
+            if (unsubTown) unsubTown();
+            if (unsubPlayers) unsubPlayers();
+            if (unsubChat) unsubChat();
+            currentRoomCode = null;
+            townData = null;
+            playersMap = {};
+            chatMessages = [];
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('flex');
+            document.getElementById('lobby-screen').classList.remove('hidden');
+        };
+
+        /* -----------------------------------------------------------------
+           ABONNEMENTS TEMPS RÉEL (onSnapshot)
+        ----------------------------------------------------------------- */
+        function subscribeToRoom(code) {
+            if (unsubTown) unsubTown();
+            if (unsubPlayers) unsubPlayers();
+            if (unsubChat) unsubChat();
+
+            unsubTown = onSnapshot(roomDocRef(code), (snap) => {
+                if (!snap.exists()) return;
+                townData = snap.data();
+                const map = JSON.parse(townData.mapJson);
+                if (!map.some(t => t.poiType === 'osteo')) {
+                    const add = generateMapFlat().filter(t => t.poiType === 'osteo' || t.poiType === 'prairie');
+                    updateDoc(roomDocRef(code), { mapJson: JSON.stringify(map.map(t => add.find(n => n.x === t.x && n.y === t.y) || t)) });
+                }
+                if (townData.lastReportDay && townData.lastReportDay > lastSeenNightDay && lastSeenNightDay !== 0) {
+                    playSound('attack');
+                    openModal(`Rapport de la Nuit ${townData.lastReportDay}`, townData.lastReportHtml);
+                }
+                lastSeenNightDay = townData.lastReportDay || 0;
+                renderAll();
+                runNights(true);
+            }, (err) => console.error('Town snapshot error:', err));
+
+            unsubPlayers = onSnapshot(playersColRef(code), (snap) => {
+                const map = {};
+                snap.forEach(d => { map[d.id] = d.data(); });
+                playersMap = map;
+                renderAll();
+            }, (err) => console.error('Players snapshot error:', err));
+
+            unsubChat = onSnapshot(chatColRef(code), (snap) => {
+                const arr = [];
+                snap.forEach(d => arr.push(d.data()));
+                arr.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+                chatMessages = arr.slice(0, 50);
+                renderForum();
+            }, (err) => console.error('Chat snapshot error:', err));
+        }
+
+        function getMe() {
+            return myPlayerId ? playersMap[myPlayerId] : null;
+        }
+
+        /* -----------------------------------------------------------------
+           ACTIONS DU JOUEUR (ÉCRITURE FIRESTORE)
+        ----------------------------------------------------------------- */
+        async function spendMyPA(amount) {
+            const me = getMe();
+            if (!me) return false;
+            if (me.status === 'Mort') { showToast('Vous êtes mort !', 'danger'); return false; }
+            if (me.pa < amount) { showToast(`Pas assez de PA ! (${amount} requis)`, 'danger'); return false; }
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { pa: me.pa - amount });
+            return true;
+        }
+
+        window.consumeWater = async () => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            const inTown = me.x === 4 && me.y === 4;
+            const cups = me.coffeeDay === townData.day ? me.coffeeCount : 0;
+            const up = { pa: Math.min(8, (me.pa || 0) + 6), coffeeDay: townData.day, coffeeCount: cups + 1 };
+            if (inTown) {
+                if (cups >= 2) return showToast('Déjà 2 cafés aujourd\'hui !', 'danger');
+                if ((townData.bank.eau || 0) <= 0) return showToast('Plus de café en banque !', 'danger');
+                await updateDoc(roomDocRef(currentRoomCode), { 'bank.eau': townData.bank.eau - 1 });
+            } else if ((me.backpack?.eau || 0) > 0) up['backpack.eau'] = me.backpack.eau - 1;
+            else if ((me.bagWater || 0) > 0) up.bagWater = me.bagWater - 1;
+            else return showToast('Plus de café dans votre sac !', 'danger');
+            if (cups >= 1) up.stain = Math.random() < 0.5 ? '#facc15' : '#a0522d';
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), up);
+            playSound('scavenge');
+            if (cups >= 1) openModal('☕ Un café de trop...', '<p>Entre faire pipi ou caca, vous avez dû choisir…</p>');
+            else showToast('Café bu (+6 PA) !', 'success');
+        };
+
+        function nameTag(p) {
+            return p.stain && townData && p.coffeeDay === townData.day ? `<span style="color:${p.stain}">${p.name}</span>` : p.name;
+        }
+
+        // ---- Soins ----
+        async function takeItem(key) {
+            const me = getMe();
+            if ((me.backpack?.[key] || 0) > 0) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { ['backpack.' + key]: me.backpack[key] - 1 });
+            else if (me.x === 4 && me.y === 4 && (townData.bank[key] || 0) > 0) await updateDoc(roomDocRef(currentRoomCode), { ['bank.' + key]: townData.bank[key] - 1 });
+            else { showToast('Vous n\'en avez pas.', 'danger'); return false; }
+            return true;
+        }
+        window.heal = async (id) => {
+            const p = playersMap[id];
+            if (getMe()?.status === 'Mort' || !p || p.status === 'Mort' || p.hp >= 100 || !(await takeItem('seringue'))) return;
+            const hp = Math.min(100, p.hp + 50);
+            await updateDoc(playerDocRef(currentRoomCode, id), { hp, status: hp === 100 ? 'En forme' : 'Blessé' });
+        };
+        window.revive = async (id) => {
+            const p = playersMap[id];
+            if (getMe()?.status === 'Mort' || p?.status !== 'Mort' || !(await takeItem('defib'))) return;
+            await updateDoc(playerDocRef(currentRoomCode, id), { hp: 50, status: 'Blessé', x: 4, y: 4, pa: p.maxPa });
+            if (townData.pony?.rider === id) await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': null });
+            await postSystemMessage(`⚡ ${p.name} a été réanimé !`);
+        };
+
+        // ---- Poney Nimiìpuù ----
+        const rider = () => { const r = townData.pony?.rider; return r && playersMap[r]?.status !== 'Mort' ? r : null; };
+        window.mountPony = async () => {
+            if (rider()) return;
+            await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': myPlayerId, 'pony.half': false });
+        };
+        window.feedPony = async () => {
+            const me = getMe(), inTown = me.x === 4 && me.y === 4;
+            const stock = inTown ? townData.bank : (me.backpack || {});
+            if (!(stock.eau > 0 && stock.nourriture > 0)) return showToast('Il faut 1 café et 1 nourriture.', 'danger');
+            const pre = inTown ? 'bank.' : 'backpack.';
+            const cost = { [pre + 'eau']: stock.eau - 1, [pre + 'nourriture']: stock.nourriture - 1 };
+            if (!inTown) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), cost);
+            await updateDoc(roomDocRef(currentRoomCode), { ...(inTown ? cost : {}), 'pony.fedDay': townData.day });
+        };
+        const parkPony = async () => {
+            if (townData.pony?.rider === myPlayerId) await updateDoc(roomDocRef(currentRoomCode), { 'pony.rider': null, 'pony.place': 'town' });
+        };
+
+        function renderActions(me, tile) {
+            let box = document.getElementById('extra-actions');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'extra-actions';
+                box.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:8px 0';
+                document.getElementById('tile-desc').after(box);
+            }
+            const btn = (label, call) => `<button class="btn-action text-xs px-3 py-2 rounded font-bold" onclick="${call}">${label}</button>`;
+            let h = '';
+            if (me.status !== 'Mort') {
+                for (const p of Object.values(playersMap)) {
+                    const here = p.x === me.x && p.y === me.y;
+                    if (here && p.status !== 'Mort' && p.hp < 100) h += btn(`💉 Soigner ${p.name}`, `window.heal('${p.uid}')`);
+                    if (p.status === 'Mort' && (here || tile.isTown)) h += btn(`⚡ Réanimer ${p.name}`, `window.revive('${p.uid}')`);
+                }
+                const r = rider(), place = townData.pony?.place || 'prairie';
+                const near = r === myPlayerId || (!r && (place === 'town' ? tile.isTown : tile.poiType === 'prairie'));
+                if (near) {
+                    const fed = townData.pony?.fedDay === townData.day;
+                    h += r ? `<span class="text-xs">🐴 Vous montez Nimiìpuù ${fed ? '(2 cases = 1 PA)' : '(affamé : vitesse normale)'}</span>` : btn('🐴 Monter Nimiìpuù', 'window.mountPony()');
+                    if (!fed) h += btn('🥕 Nourrir (1 café + 1 nourriture)', 'window.feedPony()');
+                }
+            }
+            box.innerHTML = h;
+        }
+
+        window.consumeFood = async () => {
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  const inTown = me.x === 4 && me.y === 4;
+
+  if (!inTown) {
+    // 1) Cas sac d'exploration (ex: me.backpack = ['eau', 'nourriture'] ou { nourriture: 2 })
+    const bp = me.backpack;
+    if (Array.isArray(bp)) {
+      const idx = bp.findIndex(
+        item => item === 'nourriture' || item?.type === 'nourriture' || item?.id === 'nourriture'
+      );
+      if (idx !== -1) {
+        const nextBp = [...bp];
+        nextBp.splice(idx, 1);
+        await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
+          backpack: nextBp,
+          pa: Math.min(8, (me.pa || 0) + 2)
+        });
+        playSound('scavenge');
+        return showToast('Ration du sac consommée (+2 PA) !', 'success');
+      }
+    } else if (bp && (bp.nourriture || 0) > 0) {
+      await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
+        'backpack.nourriture': (bp.nourriture || 0) - 1,
+        pa: Math.min(8, (me.pa || 0) + 2)
+      });
+      playSound('scavenge');
+      return showToast('Ration du sac consommée (+2 PA) !', 'success');
+    }
+
+    // 2) Fallback sur l'ancien champ bagFood
+    if ((me.bagFood || 0) <= 0) {
+      return showToast('Plus de nourriture dans votre sac ! Rentrez en ville.', 'danger');
+    }
+    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
+      bagFood: (me.bagFood || 0) - 1,
+      pa: Math.min(8, (me.pa || 0) + 2)
+    });
+    playSound('scavenge');
+    return showToast('Ration du sac consommée (+2 PA) !', 'success');
+  }
+
+  // En ville : consommation depuis la banque
+  if ((townData.bank?.nourriture || 0) <= 0) {
+    return showToast('Plus de nourriture en banque !', 'danger');
+  }
+  const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
+    pa: Math.min(8, (me.pa || 0) + 2)
+  });
+  playSound('scavenge');
+  return showToast('Nourriture consommée (+2 PA) !', 'success');
+};
+            window.takeBagWater = async () => {
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  if (me.x !== 4 || me.y !== 4) return showToast('Prenez vos rations en ville.', 'danger');
+  if ((me.bagWater || 0) >= 1) return showToast('Votre sac a déjà 1 café.', 'danger');
+  if ((townData.bank.eau || 0) <= 0) return showToast('Plus de café en banque !', 'danger');
+
+  const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { bagWater: 1 });
+  showToast('+1 Café rangée dans le sac.', 'success');
+};
+
+window.takeBagFood = async () => {
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  if (me.x !== 4 || me.y !== 4) return showToast('Prenez vos rations en ville.', 'danger');
+  if ((me.bagFood || 0) >= 1) return showToast('Votre sac a déjà 1 nourriture.', 'danger');
+  if ((townData.bank.nourriture || 0) <= 0) return showToast('Plus de nourriture en banque !', 'danger');
+
+  const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { bagFood: 1 });
+  showToast('+1 Nourriture rangée dans le sac.', 'success');
+};
+
+        window.drawWater = async () => {
+  const me = getMe();
+  if (!me || !townData || me.status === 'Mort') return;
+  if (me.x !== 4 || me.y !== 4) return showToast('Vous devez être en ville !', 'danger');
+  if ((townData.wellRations || 0) <= 0) return showToast('La cafetière est vide pour aujourd\'hui.', 'danger');
+
+  const freeUsedToday = me.lastWellFreeDay === townData.day;
+  const paCost = freeUsedToday ? 1 : 0;
+
+  if (me.pa < paCost) return showToast('Pas assez de PA (1 PA après la ration gratuite du jour).', 'danger');
+  if (paCost > 0 && !(await spendMyPA(paCost))) return;
+
+  const newBank = { ...townData.bank, eau: (townData.bank.eau || 0) + 1 };
+  await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { lastWellFreeDay: townData.day });
+  playSound('scavenge');
+  showToast(paCost === 0 ? '+1 Café (ration gratuite du jour) !' : '+1 Café (-1 PA) !', 'success');
+};
+
+        window.toggleGate = async () => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            if (me.x !== 4 || me.y !== 4) return showToast('Vous devez être en ville !', 'danger');
+            if (!(await spendMyPA(1))) return;
+            const nextState = !townData.gatesClosed;
+            await updateDoc(roomDocRef(currentRoomCode), { gatesClosed: nextState });
+            playSound('build');
+            await postSystemMessage(`🚪 ${me.name} a ${nextState ? 'FERMÉ' : 'OUVERT'} les portes de la ville.`);
+        };
+
+        window.workOnProject = async (projectId) => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            if (me.x !== 4 || me.y !== 4 ) return showToast('Rentrez en ville pour bâtir !', 'danger');
+            const projects = JSON.parse(JSON.stringify(townData.projects));
+            const proj = projects.find(p => p.id === projectId);
+            if (!proj || proj.built) return;
+            if (!(await spendMyPA(1))) return;
+
+            proj.paDone++;
+            const newBank = { ...townData.bank };
+            let finished = false;
+            if (proj.paDone >= proj.paReq) {
+                let enough = true;
+                for (const [k, v] of Object.entries(proj.cost)) {
+                    if ((newBank[k] || 0) < v) enough = false;
+                }
+                if (!enough) {
+                    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { pa: me.pa }); // rembourse
+                    return showToast('Ressources insuffisantes en banque pour achever ce chantier !', 'danger');
+                }
+                for (const [k, v] of Object.entries(proj.cost)) newBank[k] -= v;
+                proj.built = true;
+                finished = true;
+            }
+            await updateDoc(roomDocRef(currentRoomCode), { projects, bank: newBank });
+            playSound('build');
+            if (finished) {
+                await postSystemMessage(`🏗️ ${me.name} a terminé "${proj.name}" (+${proj.def} DEF) !`);
+                showToast(`Chantier terminé : ${proj.name} !`, 'success');
+            } else {
+                showToast(`${proj.name} avancé (${proj.paDone}/${proj.paReq} PA).`, 'info');
+            }
+        };
+
+        /* -----------------------------------------------------------------
+           OUTRE-MONDE (10x10)
+        ----------------------------------------------------------------- */
+        window.moveToTile = async (tx, ty) => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            const dist = Math.abs(tx - me.x) + Math.abs(ty - me.y);
+            if (dist !== 1) return;
+
+            if (me.x === 4 && me.y === 4 && townData.gatesClosed) {
+                showToast('Les portes sont fermées ! Ouvrez-les pour sortir.', 'danger');
+                return;
+            }
+            const fast = rider() === myPlayerId && townData.pony.fedDay === townData.day;
+            const free = fast && townData.pony.half;
+            if (!free && !(await spendMyPA(1))) return;
+            if (fast) await updateDoc(roomDocRef(currentRoomCode), { 'pony.half': !free });
+
+            const tiles = JSON.parse(townData.mapJson);
+            const target = tiles.find(t => t.x === tx && t.y === ty);
+            let newHp = me.hp;
+            let newStatus = me.status;
+            let newBackpack = { ...me.backpack };
+            const newBank = { ...townData.bank };
+
+            // Retour en ville -> déposer le sac à la banque
+            if (tx === 4 && ty === 4) {
+                await parkPony();
+                let deposited = [];
+                for (const [k, v] of Object.entries(newBackpack)) {
+                    if (v > 0) {
+                        newBank[k] = (newBank[k] || 0) + v;
+                        deposited.push(`+${v} ${RESOURCES_META[k].label}`);
+                        newBackpack[k] = 0;
+                    }
+                }
+                if (deposited.length > 0) {
+                    await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+                    await postSystemMessage(`🎒 ${me.name} rentre en ville et dépose : ${deposited.join(', ')}.`);
+                }
+            } else if (target && target.zombies > 0 && Math.random() < 0.3) {
+                newHp = Math.max(0, newHp - 25);
+                newStatus = newHp === 0 ? 'Mort' : 'Blessé';
+                showToast(`Un zombie vous a attaqué ! (-25 PV)`, 'danger');
+            }
+
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
+                x: tx, y: ty, hp: newHp, status: newStatus, backpack: newBackpack
+            });
+            playSound('click');
+        };
+
+        window.scavengeTile = async () => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            const tiles = JSON.parse(townData.mapJson);
+            const tile = tiles.find(t => t.x === me.x && t.y === me.y);
+            if (!tile || tile.isTown) return;
+            if (tile.scavenged) return showToast('Zone déjà épuisée.', 'info');
+            if (!(await spendMyPA(1))) return;
+
+            tile.scavenged = true;
+            const pool = ['bois', 'ferraille', 'eau', 'nourriture'];
+            const item = pool[Math.floor(Math.random() * pool.length)];
+            const qty = Math.floor(Math.random() * 2) + 1;
+            const special = { osteo: { seringue: 1 + Math.floor(Math.random() * 5), defib: 1, eau: 2 }, prairie: { bois: 4, eau: 3 } }[tile.poiType];
+            const loot = special || { [item]: qty };
+            const newBackpack = { ...me.backpack };
+            for (const [k, v] of Object.entries(loot)) newBackpack[k] = (newBackpack[k] || 0) + v;
+
+            await updateDoc(roomDocRef(currentRoomCode), { mapJson: JSON.stringify(tiles) });
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { backpack: newBackpack });
+            playSound('scavenge');
+            showToast('Trouvé : ' + Object.entries(loot).map(([k, v]) => `+${v} ${RESOURCES_META[k].label}`).join(', '), 'success');
+        };
+
+        window.fightZombiesHere = async () => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            const tiles = JSON.parse(townData.mapJson);
+            const tile = tiles.find(t => t.x === me.x && t.y === me.y);
+            if (!tile || tile.zombies <= 0) return;
+            if (!(await spendMyPA(1))) return;
+
+            tile.zombies = Math.max(0, tile.zombies - 1);
+            await updateDoc(roomDocRef(currentRoomCode), { mapJson: JSON.stringify(tiles) });
+            playSound('attack');
+            showToast('Vous avez éliminé 1 zombie !', 'success');
+        };
+
+        window.returnToTown = async () => {
+            const me = getMe();
+            if (!me || !townData || me.status === 'Mort') return;
+            const newBank = { ...townData.bank };
+            const newBackpack = { ...me.backpack };
+            let deposited = [];
+            for (const [k, v] of Object.entries(newBackpack)) {
+                if (v > 0) {
+                    newBank[k] = (newBank[k] || 0) + v;
+                    deposited.push(`+${v} ${RESOURCES_META[k].label}`);
+                    newBackpack[k] = 0;
+                }
+            }
+            if (deposited.length > 0) {
+                await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
+                await postSystemMessage(`🎒 ${me.name} rentre en ville et dépose : ${deposited.join(', ')}.`);
+            }
+            await parkPony();
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { x: 4, y: 4, backpack: newBackpack });
+            playSound('click');
+            showToast('De retour en ville !', 'info');
+        };
+
+        /* -----------------------------------------------------------------
+           CHAT / FORUM
+        ----------------------------------------------------------------- */
+        window.sendQuickChat = async (text) => {
+            const me = getMe();
+            if (!me || !currentRoomCode) return;
+            playSound('click');
+            await addDoc(chatColRef(currentRoomCode), {
+                author: me.name, text, kind: 'player', day: townData ? townData.day : 1, ts: Date.now()
+            });
+        };
+
+        window.sendCustomMessage = async (e) => {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+            await window.sendQuickChat(text);
+        };
+
+        /* -----------------------------------------------------------------
+           RÉSOLUTION DE L'ATTAQUE DE MINUIT
+        ----------------------------------------------------------------- */
+        function parisDate() {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        }
+
+        // Résout UNE nuit. auto = attaque de minuit, sinon bouton.
+        async function resolveNight(auto) {
+            const code = currentRoomCode;
+            const list = await getDocs(playersColRef(code));
+            return runTransaction(db, async (tx) => {
+            const town = (await tx.get(roomDocRef(code))).data();
+            const today = parisDate();
+            if (auto && town.lastMidnight && town.lastMidnight >= today) return null;
+            if (auto && !town.lastMidnight) {
+                tx.update(roomDocRef(code), { lastMidnight: today });
+                return null;
+            }
+            const players = [];
+            for (const d of list.docs) {
+                const snap = await tx.get(playerDocRef(code, d.id));
+                if (snap.exists()) players.push({ ...snap.data(), uid: d.id });
+            }
+            const hordeSize = Math.floor(Math.random() * (town.hordeMax - town.hordeMin + 1)) + town.hordeMin;
+            const totalDef = town.gatesClosed ? getTotalDefense(town) : 0;
+            const report = [];
+            report.push(`<p><strong>Horde assaillante :</strong> <span class="text-red-400">${hordeSize} zombies</span></p>`);
+            report.push(`<p><strong>Défenses actives :</strong> <span class="text-emerald-400">${totalDef} DEF</span> ${!town.gatesClosed ? '<span class="text-red-400 font-bold">(PORTES OUVERTES !)</span>' : ''}</p>`);
+
+            players.forEach(p => {
+                if (p.status === 'Mort') return;
+                if (p.x !== 4 || p.y !== 4) {
+                    report.push(`<p class="text-red-400">☠️ <strong>${p.name}</strong> est resté dehors et a été dévoré !</p>`);
+                    tx.update(playerDocRef(code, p.uid), { hp: 0, status: 'Mort' });
+                } else if (!town.gatesClosed || totalDef < hordeSize) {
+                    const dmg = !town.gatesClosed ? 60 : 30;
+                    const newHp = Math.max(0, p.hp - dmg);
+                    const newStatus = newHp === 0 ? 'Mort' : 'Blessé';
+                    if (newStatus === 'Mort') {
+                        report.push(`<p class="text-red-400">☠️ <strong>${p.name}</strong> a succombé pendant l'assaut...</p>`);
+                    } else {
+                        report.push(`<p class="text-amber-300">⚠️ <strong>${p.name}</strong> a été blessé (-${dmg} PV).</p>`);
+                    }
+                    tx.update(playerDocRef(code, p.uid), { hp: newHp, status: newStatus, pa: p.maxPa, drankToday: false });
+                } else {
+                    tx.update(playerDocRef(code, p.uid), { pa: p.maxPa, drankToday: false });
+                }
+            });
+
+            if (town.gatesClosed && totalDef >= hordeSize) {
+                report.push(`<p class="text-emerald-400 font-bold mt-2">Victoire ! Les remparts ont tenu toute la nuit.</p>`);
+            } else {
+                report.push(`<p class="text-red-400 font-bold mt-2">Brèche dans les défenses ! La ville a subi des pertes.</p>`);
+            }
+
+            const nextDay = town.day + 1;
+            const nextEvent = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+            const hasPump = (town.projects || []).some(p => p.id === 'pompe' && p.built);
+            const update = {
+                day: nextDay,
+                event: nextEvent.name,
+                wellRations: hasPump ? 5 : 3,
+                hordeMin: Math.round((8 + nextDay * 4) * nextEvent.hordeMod),
+                hordeMax: Math.round((12 + nextDay * 6) * nextEvent.hordeMod),
+                lastReportHtml: report.join(''),
+                lastReportDay: town.day
+            };
+            if (auto) {
+                const next = new Date(town.lastMidnight + 'T12:00:00Z');
+                next.setUTCDate(next.getUTCDate() + 1);
+                update.lastMidnight = next.toISOString().slice(0, 10);
+            }
+            tx.update(roomDocRef(code), update);
+            return { nextDay, event: nextEvent.name };
+            });
+        }
+
+        let nightBusy = false;
+        async function runNights(auto) {
+            if (nightBusy || !currentRoomCode || !townData) return;
+            if (auto && townData.lastMidnight >= parisDate()) return;
+            nightBusy = true;
+            const code = currentRoomCode;
+            try {
+                let result;
+                do {
+                    result = await resolveNight(auto);
+                    if (result && currentRoomCode === code) {
+                        await postSystemMessage(`--- JOUR ${result.nextDay} : ${result.event} ---`);
+                    }
+                } while (auto && result && currentRoomCode === code);
+            } catch (err) {
+                console.error(err);
+            } finally {
+                nightBusy = false;
+            }
+        }
+        setInterval(() => runNights(true), 15000);
+
+        window.triggerNightAttack = async () => {
+            if (!townData || !currentUser) return;
+            playSound('attack');
+            document.body.classList.add('animate-shake');
+            setTimeout(() => document.body.classList.remove('animate-shake'), 500);
+            await runNights(false);
+        };
+
+        /* -----------------------------------------------------------------
+           RENDU UI
+        ----------------------------------------------------------------- */
+        function renderAll() {
+            if (!townData) return;
+            const me = getMe();
+
+            document.getElementById('stat-day').textContent = townData.day;
+            document.getElementById('stat-event').textContent = townData.event;
+            document.getElementById('stat-def').textContent = getTotalDefense();
+            document.getElementById('stat-horde').textContent = `${townData.hordeMin}–${townData.hordeMax}`;
+            document.getElementById('stat-gate-text').textContent = townData.gatesClosed ? 'FERMÉES' : 'OUVERTES';
+            document.getElementById('stat-gate-text').className = townData.gatesClosed ? 'font-bold text-emerald-400' : 'font-bold text-red-400 animate-pulse';
+            document.getElementById('well-rations').textContent = townData.wellRations || 0;
+            document.getElementById('btn-last-report').classList.toggle('hidden', !townData.lastReportHtml);
+
+            if (me) {
+                document.getElementById('stat-pa').textContent = me.pa;
+                document.getElementById('player-name-badge').innerHTML = nameTag(me);
+                const inTown = me.x === 4 && me.y === 4;
+                document.getElementById('player-location').textContent = inTown ? '📍 En Ville' : `📍 Outre-Monde (${me.x - 4}, ${me.y - 4})`;
+                document.getElementById('player-status-badge').textContent = `${me.status} (${me.hp} PV)`;
+                document.getElementById('player-status-badge').className = me.status === 'En forme'
+                    ? 'px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300'
+                    : 'px-2 py-0.5 rounded bg-red-950 border border-red-700 text-red-300';
+                document.getElementById('btn-return').classList.toggle('hidden', inTown);
+            }
+
+            renderProjects();
+            renderBank();
+            renderMap();
+            renderCitizens();
+            renderForum();
+        }
+
+        function renderProjects() {
+            const container = document.getElementById('projects-grid');
+            container.innerHTML = (townData.projects || []).map(p => {
+                const pct = Math.min(100, Math.round((p.paDone / p.paReq) * 100));
+                const costs = Object.entries(p.cost).map(([k, v]) => {
+                    const has = (townData.bank[k] || 0) >= v;
+                    return `<span class="${has ? 'text-[#e7dcc8]' : 'text-red-400'}">${RESOURCES_META[k].icon}${v}</span>`;
+                }).join(' ');
+                return `
+                    <div class="card-bg rust-border rounded p-3 flex flex-col justify-between gap-2 ${p.built ? 'opacity-70 border-emerald-700' : ''}">
+                        <div>
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="font-bold text-sm text-amber-200">${p.id === 'pompe' ? 'Percolateur géant' : p.name}</h3>
+                                <span class="text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300">+${p.def} DEF</span>
+                            </div>
+                            <p class="text-[11px] text-[#a39581] mt-1">${p.desc}</p>
+                        </div>
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-[11px]">
+                                <span>Coût : ${costs}</span>
+                                <span>${p.built ? 'TERMINÉ' : `${p.paDone}/${p.paReq} PA`}</span>
+                            </div>
+                            <div class="w-full h-2 bg-[#14100e] rounded overflow-hidden border border-[#5c4033]">
+                                <div class="h-full ${p.built ? 'bg-emerald-600' : 'bg-amber-600'}" style="width: ${p.built ? 100 : pct}%"></div>
+                            </div>
+                            ${p.built
+                                ? `<div class="text-center text-[11px] text-emerald-400 font-bold py-1">Construit</div>`
+                                : `<button onclick="window.workOnProject('${p.id}')" class="btn-action w-full py-1.5 rounded text-xs font-bold">🔨 Construire (1 PA)</button>`
+                            }
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderBank() {
+            const container = document.getElementById('bank-grid');
+            container.innerHTML = Object.entries(RESOURCES_META).map(([key, meta]) => `
+                <div class="card-bg rust-border rounded p-3 flex items-center gap-3">
+                    <span class="text-2xl">${meta.icon}</span>
+                    <div>
+                        <p class="text-[11px] text-[#a39581]">${meta.label}</p>
+                        <p class="text-lg font-bold text-amber-200">${townData.bank[key] || 0}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function showZone(tile) {
+            const zones = [
+                [tile.poiType === 'prairie', '🌾', 'PRAIRIE', '#4d7c0f'],
+                [tile.poiType === 'osteo', '🩺', "CABINET D'OSTÉOPATHIE", '#0369a1'],
+                [tile.isTown, '🏛️', 'BASTION (zone sûre)', '#047857'],
+                [tile.poiType === 'sncf_depot', '🚂', 'DÉPÔT SNCF', '#1d4ed8'],
+                [tile.poiType === 'cat_bar', '🐱', 'BAR À CHATS', '#be185d'],
+                [tile.poiType === 'nord_sur_erdre', '📡', 'NORD-SUR-ERDRE', '#6d28d9'],
+                [/voiture/i.test(tile.desc), '🚗', 'CARCASSE DE VOITURE', '#b91c1c'],
+                [/ferme/i.test(tile.desc), '🏚️', 'FERME EN RUINES', '#92400e'],
+                [/entrepôt/i.test(tile.desc), '🏭', 'ENTREPÔT EFFONDRÉ', '#475569'],
+                [/cratère/i.test(tile.desc), '💥', 'CRATÈRE', '#c2410c'],
+                [/station/i.test(tile.desc), '⛽', 'STATION-SERVICE', '#0f766e'],
+                [true, '🏜️', 'DÉSERT (rien de spécial)', '#a16207']
+            ];
+            const [, icon, title, color] = zones.find(z => z[0]);
+            const el = document.getElementById('tile-desc');
+            el.style.cssText = `background:${color};color:#fff;font-style:normal;border:2px solid #fde68a;border-radius:8px;padding:10px;margin:8px 0;text-align:center;`;
+            el.innerHTML = `<div style="font-size:40px;line-height:1.2">${icon}</div><div style="font-size:20px;font-weight:bold">${title}</div><div style="font-size:14px">${tile.desc}</div>`;
+        }
+
+        function renderMap() {
+            const grid = document.getElementById('world-grid');
+            const tiles = JSON.parse(townData.mapJson || '[]');
+            const me = getMe();
+            const players = Object.values(playersMap);
+
+            grid.innerHTML = tiles.map(tile => {
+                const isMe = me && tile.x === me.x && tile.y === me.y;
+                const isAdj = me && (Math.abs(tile.x - me.x) + Math.abs(tile.y - me.y) === 1);
+                const here = players.filter(p => p.status !== 'Mort' && p.x === tile.x && p.y === tile.y);
+                let bg = tile.isTown ? 'bg-[#3d2b1d]' : (tile.scavenged ? 'bg-[#1a1512]' : 'bg-[#2a211b]');
+                let border = isMe ? 'border-amber-400 ring-1 ring-amber-400' : (isAdj ? 'border-[#8a6548]' : 'border-[#3b2c22]');
+                const markers = here.map(p => `<span class="inline-block w-4 h-4 rounded-full text-[9px] font-bold text-black leading-4 text-center" style="background:${p.color}" title="${p.name}">${p.name.charAt(0).toUpperCase()}</span>`).join('');
+                const base = tile.isTown ? '🏛️' : (tile.zombies > 0 ? `<span class="text-red-400 text-[10px] font-bold">💀${tile.zombies}</span>` : (tile.scavenged ? '·' : '?'));
+
+                return `
+                    <button onclick="window.moveToTile(${tile.x}, ${tile.y})" class="map-cell ${bg} border ${border} rounded flex flex-col items-center justify-center p-0.5 gap-0.5 ${isAdj ? 'cursor-pointer' : 'cursor-default'}">
+                        <div class="flex flex-wrap justify-center gap-0.5">${markers || base}</div>
+                    </button>
+                `;
+            }).join('');
+
+            if (me) {
+                const cur = tiles.find(t => t.x === me.x && t.y === me.y);
+                if (cur) {
+                    const hereNames = players.filter(p => p.status !== 'Mort' && p.x === cur.x && p.y === cur.y).map(nameTag).join(', ') || 'Personne';
+                    document.getElementById('tile-coords').textContent = `Coordonnées : (${cur.x - 4}, ${cur.y - 4})${cur.isTown ? ' — Ville' : ''}`;
+                    showZone(cur);
+                    renderActions(me, cur);
+                    document.getElementById('tile-zombies').textContent = cur.zombies;
+                    document.getElementById('tile-scavenged').textContent = cur.isTown ? 'Ville' : (cur.scavenged ? 'Épuisée' : 'À fouiller');
+                    document.getElementById('tile-players').innerHTML = hereNames;
+                    document.getElementById('btn-scavenge').disabled = cur.isTown || cur.scavenged;
+                    document.getElementById('btn-fight').classList.toggle('hidden', cur.zombies <= 0);
+                }
+                const bpItems = Object.entries(me.backpack || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RESOURCES_META[k].icon}${v}`);
+                document.getElementById('backpack-summary').textContent = bpItems.length ? bpItems.join('  ') : 'Vide';
+            }
+        }
+
+        function renderCitizens() {
+            const list = Object.values(playersMap);
+            const alive = list.filter(p => p.status !== 'Mort').length;
+            document.getElementById('alive-count').textContent = alive;
+            document.getElementById('total-count').textContent = list.length;
+
+            document.getElementById('citizens-list').innerHTML = list.map(p => {
+                const inTown = p.x === 4 && p.y === 4;
+                const loc = p.status === 'Mort' ? 'Décédé' : (inTown ? 'En ville' : `Outre-Monde (${p.x - 4},${p.y - 4})`);
+                return `
+                    <div class="card-bg border border-[#4a3525] rounded p-2 flex items-center justify-between text-xs ${p.status === 'Mort' ? 'opacity-40 grayscale' : ''}">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full text-[11px] font-bold text-black flex items-center justify-center shrink-0" style="background:${p.color}">
+                                ${p.name.charAt(0).toUpperCase()}
+                            </span>
+                            <div>
+                                <p class="font-bold text-[#e7dcc8]">${nameTag(p)} ${p.uid === townData.hostUid ? '<span title="Fondateur">👑</span>' : ''}</p>
+                                <p class="text-[10px] text-[#a39581]">${loc}</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <span class="block text-[10px] font-bold ${p.status === 'Mort' ? 'text-red-400' : 'text-emerald-300'}">${p.hp} PV</span>
+                            <span class="block text-[10px] text-amber-300">${p.pa} PA</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderForum() {
+            const container = document.getElementById('forum-log');
+            container.innerHTML = chatMessages.map(m => {
+                const style = m.kind === 'system'
+                    ? 'bg-[#2a1f16] border-l-2 border-amber-500 text-amber-200'
+                    : 'bg-[#1f1915] border-l-2 border-emerald-500 text-[#e7dcc8]';
+                return `
+                    <div class="p-2 rounded ${style}">
+                        <div class="flex justify-between text-[10px] opacity-75 mb-0.5">
+                            <span class="font-bold">${m.author}</span>
+                            <span>J${m.day || 1}</span>
+                        </div>
+                        <p class="leading-snug">${m.text}</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Lancement
+        initFirebase();
+        window.addEventListener('DOMContentLoaded', () => {
+  const paramsRoom = new URLSearchParams(window.location.search).get('room');
+  const lastRoom = (paramsRoom || localStorage.getItem('cendre_last_room') || '').toUpperCase();
+  const lastPseudo = localStorage.getItem('cendre_last_pseudo') || '';
+
+  const pseudoInput = document.getElementById('input-pseudo');
+  const codeInput = document.getElementById('input-code');
+  const btn = document.getElementById('btn-resume-last');
+  const lbl = document.getElementById('last-room-label');
+
+  if (lastPseudo && pseudoInput) pseudoInput.value = lastPseudo;
+  if (lastRoom && codeInput) codeInput.value = lastRoom;
+
+  window.resumeLastTown = async () => {
+    if (!lastRoom) return;
+    if (codeInput) codeInput.value = lastRoom;
+    if (typeof window.joinTown === 'function') {
+      await window.joinTown();
+    }
+  };
+
+  if (lastRoom && btn && lbl) {
+    lbl.textContent = lastRoom;
+    btn.classList.remove('hidden');
+  }
+});
+    </script>
+</body>
+</html>
