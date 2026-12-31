@@ -659,17 +659,27 @@
     '9,0': {
       poiType: 'nord_sur_erdre',
       poiName: 'Nord-sur-Erdre',
-      desc: 'Nord-sur-Erdre — Loin au nord-est, un signal étrange attire les survivants.',
+      desc: 'Nord-sur-Erdre — Très loin, un signal étrange attire les survivants.',
       loot: { bois: 2, ferraille: 2, eau: 2, nourriture: 2, surprise: true }
     }
   };
 
+  const placed = {};
+  for (const [key, poi] of Object.entries(pois)) {
+    const [px, py] = key.split(',').map(Number);
+    const d = Math.abs(px - center) + Math.abs(py - center);
+    const spots = [];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (Math.abs(x - center) + Math.abs(y - center) === d && !placed[`${x},${y}`]) spots.push(`${x},${y}`);
+    }
+    placed[spots[Math.floor(Math.random() * spots.length)]] = poi;
+  }
   const tiles = [];
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dist = Math.abs(x - center) + Math.abs(y - center);
       const isTown = (x === center && y === center);
-      const poi = pois[`${x},${y}`] || null;
+      const poi = placed[`${x},${y}`] || null;
 
       tiles.push({
         x,
@@ -812,6 +822,11 @@
         };
 
         async function joinRoomInternal(code, pseudo, isCreator) {
+            const existing = (await getDoc(roomDocRef(code))).data();
+            const people = (await getDocs(playersColRef(code))).docs.map(d => d.data());
+            if (!isCreator && (existing?.over || (people.length && people.every(p => p.status === 'Mort')))) {
+                return showToast('Cette ville a été détruite. Créez-en une nouvelle.', 'danger');
+            }
             currentRoomCode = code;
             localStorage.setItem('cendre_last_room', code);
 localStorage.setItem('cendre_last_pseudo', pseudo);
@@ -890,7 +905,7 @@ window.history.replaceState({}, '', url);
                 const map = JSON.parse(townData.mapJson);
                 if (!map.some(t => t.poiType === 'osteo')) {
                     const add = generateMapFlat().filter(t => t.poiType === 'osteo' || t.poiType === 'prairie');
-                    updateDoc(roomDocRef(code), { mapJson: JSON.stringify(map.map(t => add.find(n => n.x === t.x && n.y === t.y) || t)) });
+                    updateDoc(roomDocRef(code), { mapJson: JSON.stringify(map.map(t => (!t.poiType && add.find(n => n.x === t.x && n.y === t.y)) || t)) });
                 }
                 if (townData.lastReportDay && townData.lastReportDay > lastSeenNightDay && lastSeenNightDay !== 0) {
                     playSound('attack');
@@ -933,6 +948,64 @@ window.history.replaceState({}, '', url);
             return true;
         }
 
+        const REGEN_EVERY = 2; // 1 = tous les jours
+
+        // ---- Bruitages ----
+        let sfxCtx;
+        function ctx() { sfxCtx = sfxCtx || new (window.AudioContext || window.webkitAudioContext)(); sfxCtx.resume(); return sfxCtx; }
+        function tone(type, start, dur, f1, f2, vol, wobble) {
+            const c = ctx(), t = c.currentTime + start, o = c.createOscillator(), g = c.createGain();
+            o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+            if (wobble) { const l = c.createOscillator(), a = c.createGain(); l.frequency.value = wobble[0]; a.gain.value = wobble[1]; l.connect(a).connect(o.frequency); l.start(t); l.stop(t + dur); }
+            g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.04); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur);
+        }
+        function hiss(dur, freq, vol) {
+            const c = ctx(), buf = c.createBuffer(1, c.sampleRate * dur, c.sampleRate), d = buf.getChannelData(0);
+            for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+            const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+            src.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; g.gain.value = vol;
+            src.connect(f).connect(g).connect(c.destination); src.start();
+        }
+        function bubbles(dur, n, low) { for (let i = 0; i < n; i++) { const f = low + Math.random() * low; tone('sine', Math.random() * dur, 0.07, f, f * 1.8, 0.12); } }
+        const sounds = {
+            horse: () => { tone('sawtooth', 0, 1.1, 1100, 350, 0.12, [13, 120]); tone('sawtooth', 1.15, 0.25, 250, 150, 0.08); },
+            coffee: () => { hiss(2, 1200, 0.12); bubbles(2, 30, 250); },
+            fart: () => tone('sawtooth', 0, 0.8, 110, 55, 0.25, [28, 35]),
+            pee: () => { hiss(1.8, 3000, 0.08); bubbles(1.8, 45, 600); },
+            help: () => {
+                if (!window.speechSynthesis) return;
+                const u = new SpeechSynthesisUtterance('À l\'aide !');
+                u.lang = 'fr-FR'; u.volume = 0.5; u.pitch = 1.3; speechSynthesis.speak(u);
+            }
+        };
+        let lastSpot = null;
+        function arrivalSound(me, tile) {
+            const spot = currentRoomCode + me.x + ',' + me.y;
+            if (spot === lastSpot) return;
+            const moved = lastSpot !== null;
+            lastSpot = spot;
+            if (!moved) return;
+            if (tile.poiType === 'prairie' && !rider() && (townData.pony?.place || 'prairie') === 'prairie') sounds.horse();
+            const l = townData.loic || {};
+            const carried = l.carrier && playersMap[l.carrier]?.status !== 'Mort';
+            if (tile.poiType === 'nord_sur_erdre' && !l.state && !carried) sounds.help();
+        }
+
+        // ---- Fin de partie ----
+        const endScreen = document.createElement('div');
+        endScreen.style.cssText = 'position:fixed;inset:0;z-index:60;background:#000e;color:#fde68a;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:20px';
+        endScreen.innerHTML = '<div style="font-size:60px">💀</div><h2 style="font-size:28px;font-weight:bold">La ville est détruite</h2><p>Le dernier citoyen est mort. La partie est terminée.</p><button class="btn-action px-4 py-2 rounded font-bold" onclick="window.leaveTown()">Retour à l\'accueil</button>';
+        document.body.appendChild(endScreen);
+        setInterval(async () => {
+            endScreen.style.display = currentRoomCode && townData?.over ? 'flex' : 'none';
+            const list = Object.values(playersMap);
+            if (!currentRoomCode || !townData || townData.over || !list.length || list.some(p => p.status !== 'Mort')) return;
+            const code = currentRoomCode;
+            const all = await getDocs(playersColRef(code));
+            if (all.docs.every(d => d.data().status === 'Mort')) await updateDoc(roomDocRef(code), { over: true });
+        }, 2000);
+
         window.consumeWater = async () => {
             const me = getMe();
             if (!me || !townData || me.status === 'Mort') return;
@@ -949,6 +1022,7 @@ window.history.replaceState({}, '', url);
             if (cups >= 1) up.stain = Math.random() < 0.5 ? '#facc15' : '#a0522d';
             await updateDoc(playerDocRef(currentRoomCode, myPlayerId), up);
             playSound('scavenge');
+            if (cups >= 1) sounds[up.stain === '#facc15' ? 'pee' : 'fart']();
             if (cups >= 1) openModal('☕ Un café de trop...', '<p>Entre faire pipi ou caca, vous avez dû choisir…</p>');
             else showToast('Café bu (+6 PA) !', 'success');
         };
@@ -1218,6 +1292,7 @@ window.takeBagFood = async () => {
   await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
   await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { lastWellFreeDay: townData.day });
   playSound('scavenge');
+  sounds.coffee();
   showToast(paCost === 0 ? '+1 Café (ration gratuite du jour) !' : '+1 Café (-1 PA) !', 'success');
 };
 
@@ -1417,7 +1492,7 @@ window.takeBagFood = async () => {
             return runTransaction(db, async (tx) => {
             const town = (await tx.get(roomDocRef(code))).data();
             const today = parisDate();
-            if (auto && town.lastMidnight && town.lastMidnight >= today) return null;
+            if (town.over || (auto && town.lastMidnight && town.lastMidnight >= today)) return null;
             if (auto && !town.lastMidnight) {
                 tx.update(roomDocRef(code), { lastMidnight: today });
                 return null;
@@ -1434,11 +1509,12 @@ window.takeBagFood = async () => {
             report.push(`<p><strong>Horde assaillante :</strong> <span class="text-red-400">${hordeSize} zombies</span></p>`);
             report.push(`<p><strong>Défenses actives :</strong> <span class="text-emerald-400">${totalDef} DEF</span> ${!town.gatesClosed ? '<span class="text-red-400 font-bold">(PORTES OUVERTES !)</span>' : ''}</p>`);
 
+            const setP = (p, o) => { Object.assign(p, o); tx.update(playerDocRef(code, p.uid), o); };
             players.forEach(p => {
                 if (p.status === 'Mort') return;
                 if (p.x !== 4 || p.y !== 4) {
                     report.push(`<p class="text-red-400">☠️ <strong>${p.name}</strong> est resté dehors et a été dévoré !</p>`);
-                    tx.update(playerDocRef(code, p.uid), { hp: 0, status: 'Mort' });
+                    setP(p, { hp: 0, status: 'Mort' });
                 } else if (!town.gatesClosed || totalDef < hordeSize) {
                     const dmg = !town.gatesClosed ? 60 : 30;
                     const newHp = Math.max(0, p.hp - dmg);
@@ -1448,9 +1524,9 @@ window.takeBagFood = async () => {
                     } else {
                         report.push(`<p class="text-amber-300">⚠️ <strong>${p.name}</strong> a été blessé (-${dmg} PV).</p>`);
                     }
-                    tx.update(playerDocRef(code, p.uid), { hp: newHp, status: newStatus, pa: p.maxPa, drankToday: false });
+                    setP(p, { hp: newHp, status: newStatus, pa: p.maxPa, drankToday: false });
                 } else {
-                    tx.update(playerDocRef(code, p.uid), { pa: p.maxPa, drankToday: false });
+                    setP(p, { pa: p.maxPa, drankToday: false });
                 }
             });
 
@@ -1461,6 +1537,15 @@ window.takeBagFood = async () => {
             }
 
             const nextDay = town.day + 1;
+            if (town.day % REGEN_EVERY === 0) {
+                players.filter(p => p.status !== 'Mort' && p.hp < 100).forEach(p => {
+                    const hp = Math.min(100, p.hp + 25);
+                    setP(p, { hp, status: hp === 100 ? 'En forme' : 'Blessé' });
+                });
+                report.push('<p class="text-emerald-400">❤️ Les survivants récupèrent 25 PV.</p>');
+            }
+            const over = players.length > 0 && players.every(p => p.status === 'Mort');
+            if (over) tx.update(roomDocRef(code), { over: true });
             const nextEvent = EVENTS[Math.floor(Math.random() * EVENTS.length)];
             const hasPump = (town.projects || []).some(p => p.id === 'pompe' && p.built);
             const update = {
@@ -1646,6 +1731,7 @@ window.takeBagFood = async () => {
                     document.getElementById('tile-coords').textContent = `Coordonnées : (${cur.x - 4}, ${cur.y - 4})${cur.isTown ? ' — Ville' : ''}`;
                     showZone(cur);
                     renderActions(me, cur);
+                    arrivalSound(me, cur);
                     document.getElementById('tile-zombies').textContent = cur.zombies;
                     document.getElementById('tile-scavenged').textContent = cur.isTown ? 'Ville' : (cur.scavenged ? 'Épuisée' : 'À fouiller');
                     document.getElementById('tile-players').innerHTML = hereNames;
@@ -1814,6 +1900,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
-<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 5</div>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 6</div>
 </body>
 </html>
