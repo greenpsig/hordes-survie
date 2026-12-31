@@ -459,7 +459,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, collection, addDoc, getDocs, runTransaction } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // Configuration globale fournie par l'environnement
         const appId = 'default-app-id';
@@ -475,6 +475,7 @@
 
         let app, auth, db;
         let currentUser = null;
+        let myPlayerId = null;
         let currentRoomCode = null;
         let myPseudo = '';
         let unsubTown = null;
@@ -691,10 +692,10 @@
             return palette[Math.abs(hash) % palette.length];
         }
 
-        function getTotalDefense() {
-            if (!townData) return 0;
-            let def = townData.baseDef || 10;
-            (townData.projects || []).forEach(p => { if (p.built) def += p.def; });
+        function getTotalDefense(town = townData) {
+            if (!town) return 0;
+            let def = town.baseDef || 10;
+            (town.projects || []).forEach(p => { if (p.built) def += p.def; });
             return def;
         }
 
@@ -753,7 +754,8 @@
         ----------------------------------------------------------------- */
         window.createTown = async () => {
             if (!currentUser) return showToast('Connexion en cours, patientez...', 'danger');
-            const pseudo = document.getElementById('input-pseudo').value.trim() || 'Survivant';
+            const pseudo = document.getElementById('input-pseudo').value.trim();
+            if (!pseudo) return showToast('Entrez votre pseudo.', 'danger');
             myPseudo = pseudo;
             const code = generateRoomCode();
 
@@ -772,7 +774,8 @@
                 mapJson: JSON.stringify(generateMapFlat()),
                 lastReportHtml: '',
                 lastReportDay: 0,
-                createdAt: Date.now()
+                createdAt: Date.now(),
+                lastMidnight: parisDate()
             };
 
             try {
@@ -786,7 +789,8 @@
 
         window.joinTown = async () => {
             if (!currentUser) return showToast('Connexion en cours, patientez...', 'danger');
-            const pseudo = document.getElementById('input-pseudo').value.trim() || 'Survivant';
+            const pseudo = document.getElementById('input-pseudo').value.trim();
+            if (!pseudo) return showToast('Entrez votre pseudo.', 'danger');
             const code = document.getElementById('input-code').value.trim().toUpperCase();
             if (code.length !== 6) return showToast('Entrez un code valide de 6 caractères.', 'danger');
             myPseudo = pseudo;
@@ -810,13 +814,23 @@ localStorage.setItem('cendre_last_pseudo', pseudo);
 const url = new URL(window.location.href);
 url.searchParams.set('room', code);
 window.history.replaceState({}, '', url);
-            const pRef = playerDocRef(code, currentUser.uid);
+            const wanted = pseudo.trim().toLowerCase();
+            const all = await getDocs(playersColRef(code));
+            const same = all.docs.filter(d => (d.data().name || '').trim().toLowerCase() === wanted);
+            const found = same.find(d => d.data().status !== 'Mort') || same[0];
+            if (found) {
+                myPlayerId = found.id;
+            } else {
+                const own = await getDoc(playerDocRef(code, currentUser.uid));
+                myPlayerId = own.exists() ? `${currentUser.uid}_${Date.now()}` : currentUser.uid;
+            }
+            const pRef = playerDocRef(code, myPlayerId);
             const pSnap = await getDoc(pRef);
             if (!pSnap.exists()) {
                 await setDoc(pRef, {
-                    uid: currentUser.uid,
+                    uid: myPlayerId,
                     name: pseudo,
-                    color: getPlayerColor(currentUser.uid),
+                    color: getPlayerColor(myPlayerId),
                     hp: 100,
                     status: 'En forme', // En forme, Blessé, Mort
                     pa: 6,
@@ -833,8 +847,6 @@ window.history.replaceState({}, '', url);
                     day: 1,
                     ts: Date.now()
                 });
-            } else {
-                await updateDoc(pRef, { name: pseudo });
             }
 
             document.getElementById('lobby-screen').classList.add('hidden');
@@ -874,6 +886,7 @@ window.history.replaceState({}, '', url);
                 }
                 lastSeenNightDay = townData.lastReportDay || 0;
                 renderAll();
+                runNights(true);
             }, (err) => console.error('Town snapshot error:', err));
 
             unsubPlayers = onSnapshot(playersColRef(code), (snap) => {
@@ -893,7 +906,7 @@ window.history.replaceState({}, '', url);
         }
 
         function getMe() {
-            return currentUser ? playersMap[currentUser.uid] : null;
+            return myPlayerId ? playersMap[myPlayerId] : null;
         }
 
         /* -----------------------------------------------------------------
@@ -904,7 +917,7 @@ window.history.replaceState({}, '', url);
             if (!me) return false;
             if (me.status === 'Mort') { showToast('Vous êtes mort !', 'danger'); return false; }
             if (me.pa < amount) { showToast(`Pas assez de PA ! (${amount} requis)`, 'danger'); return false; }
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: me.pa - amount });
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { pa: me.pa - amount });
             return true;
         }
 
@@ -921,7 +934,7 @@ window.history.replaceState({}, '', url);
       if (idx !== -1) {
         const nextBp = [...bp];
         nextBp.splice(idx, 1);
-        await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+        await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
           backpack: nextBp,
           pa: Math.min(8, (me.pa || 0) + 6)
         });
@@ -929,7 +942,7 @@ window.history.replaceState({}, '', url);
         return showToast('Eau du sac consommée (+6 PA) !', 'success');
       }
     } else if (bp && (bp.eau || 0) > 0) {
-      await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+      await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
         'backpack.eau': (bp.eau || 0) - 1,
         pa: Math.min(8, (me.pa || 0) + 6)
       });
@@ -941,7 +954,7 @@ window.history.replaceState({}, '', url);
     if ((me.bagWater || 0) <= 0) {
       return showToast("Vous n'avez plus d'eau dans votre sac ! Rentrez en ville.", 'danger');
     }
-    await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
       bagWater: (me.bagWater || 0) - 1,
       pa: Math.min(8, (me.pa || 0) + 6)
     });
@@ -953,7 +966,7 @@ window.history.replaceState({}, '', url);
   if ((townData.bank.eau || 0) <= 0) return showToast('Plus d\'eau en banque !', 'danger');
   const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
   await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
     pa: Math.min(8, me.pa + 6),
     drankToday: true
   });
@@ -976,7 +989,7 @@ window.history.replaceState({}, '', url);
       if (idx !== -1) {
         const nextBp = [...bp];
         nextBp.splice(idx, 1);
-        await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+        await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
           backpack: nextBp,
           pa: Math.min(8, (me.pa || 0) + 2)
         });
@@ -984,7 +997,7 @@ window.history.replaceState({}, '', url);
         return showToast('Ration du sac consommée (+2 PA) !', 'success');
       }
     } else if (bp && (bp.nourriture || 0) > 0) {
-      await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+      await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
         'backpack.nourriture': (bp.nourriture || 0) - 1,
         pa: Math.min(8, (me.pa || 0) + 2)
       });
@@ -996,7 +1009,7 @@ window.history.replaceState({}, '', url);
     if ((me.bagFood || 0) <= 0) {
       return showToast('Plus de nourriture dans votre sac ! Rentrez en ville.', 'danger');
     }
-    await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
       bagFood: (me.bagFood || 0) - 1,
       pa: Math.min(8, (me.pa || 0) + 2)
     });
@@ -1010,7 +1023,7 @@ window.history.replaceState({}, '', url);
   }
   const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
   await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
     pa: Math.min(8, (me.pa || 0) + 2)
   });
   playSound('scavenge');
@@ -1025,7 +1038,7 @@ window.history.replaceState({}, '', url);
 
   const newBank = { ...townData.bank, eau: townData.bank.eau - 1 };
   await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { bagWater: 1 });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { bagWater: 1 });
   showToast('+1 Eau rangée dans le sac.', 'success');
 };
 
@@ -1038,7 +1051,7 @@ window.takeBagFood = async () => {
 
   const newBank = { ...townData.bank, nourriture: townData.bank.nourriture - 1 };
   await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { bagFood: 1 });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { bagFood: 1 });
   showToast('+1 Nourriture rangée dans le sac.', 'success');
 };
 
@@ -1056,7 +1069,7 @@ window.takeBagFood = async () => {
 
   const newBank = { ...townData.bank, eau: (townData.bank.eau || 0) + 1 };
   await updateDoc(roomDocRef(currentRoomCode), { wellRations: townData.wellRations - 1, bank: newBank });
-  await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { lastWellFreeDay: townData.day });
+  await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { lastWellFreeDay: townData.day });
   playSound('scavenge');
   showToast(paCost === 0 ? '+1 Eau (ration gratuite du jour) !' : '+1 Eau (-1 PA) !', 'success');
 };
@@ -1090,7 +1103,7 @@ window.takeBagFood = async () => {
                     if ((newBank[k] || 0) < v) enough = false;
                 }
                 if (!enough) {
-                    await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { pa: me.pa }); // rembourse
+                    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { pa: me.pa }); // rembourse
                     return showToast('Ressources insuffisantes en banque pour achever ce chantier !', 'danger');
                 }
                 for (const [k, v] of Object.entries(proj.cost)) newBank[k] -= v;
@@ -1149,7 +1162,7 @@ window.takeBagFood = async () => {
                 showToast(`Un zombie vous a attaqué ! (-25 PV)`, 'danger');
             }
 
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), {
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), {
                 x: tx, y: ty, hp: newHp, status: newStatus, backpack: newBackpack
             });
             playSound('click');
@@ -1171,7 +1184,7 @@ window.takeBagFood = async () => {
             const newBackpack = { ...me.backpack, [item]: (me.backpack[item] || 0) + qty };
 
             await updateDoc(roomDocRef(currentRoomCode), { mapJson: JSON.stringify(tiles) });
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { backpack: newBackpack });
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { backpack: newBackpack });
             playSound('scavenge');
             showToast(`Trouvé : +${qty} ${RESOURCES_META[item].label} (mis dans votre sac).`, 'success');
         };
@@ -1207,7 +1220,7 @@ window.takeBagFood = async () => {
                 await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
                 await postSystemMessage(`🎒 ${me.name} rentre en ville et dépose : ${deposited.join(', ')}.`);
             }
-            await updateDoc(playerDocRef(currentRoomCode, currentUser.uid), { x: 4, y: 4, backpack: newBackpack });
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { x: 4, y: 4, backpack: newBackpack });
             playSound('click');
             showToast('De retour en ville !', 'info');
         };
@@ -1236,26 +1249,40 @@ window.takeBagFood = async () => {
         /* -----------------------------------------------------------------
            RÉSOLUTION DE L'ATTAQUE DE MINUIT
         ----------------------------------------------------------------- */
-        window.triggerNightAttack = async () => {
-            if (!townData || !currentUser) return;
-            playSound('attack');
-            document.body.classList.add('animate-shake');
-            setTimeout(() => document.body.classList.remove('animate-shake'), 500);
+        function parisDate() {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        }
 
-            const hordeSize = Math.floor(Math.random() * (townData.hordeMax - townData.hordeMin + 1)) + townData.hordeMin;
-            const totalDef = townData.gatesClosed ? getTotalDefense() : 0;
+        // Résout UNE nuit. auto = attaque de minuit, sinon bouton.
+        async function resolveNight(auto) {
+            const code = currentRoomCode;
+            const list = await getDocs(playersColRef(code));
+            return runTransaction(db, async (tx) => {
+            const town = (await tx.get(roomDocRef(code))).data();
+            const today = parisDate();
+            if (auto && town.lastMidnight && town.lastMidnight >= today) return null;
+            if (auto && !town.lastMidnight) {
+                tx.update(roomDocRef(code), { lastMidnight: today });
+                return null;
+            }
+            const players = [];
+            for (const d of list.docs) {
+                const snap = await tx.get(playerDocRef(code, d.id));
+                if (snap.exists()) players.push({ ...snap.data(), uid: d.id });
+            }
+            const hordeSize = Math.floor(Math.random() * (town.hordeMax - town.hordeMin + 1)) + town.hordeMin;
+            const totalDef = town.gatesClosed ? getTotalDefense(town) : 0;
             const report = [];
             report.push(`<p><strong>Horde assaillante :</strong> <span class="text-red-400">${hordeSize} zombies</span></p>`);
-            report.push(`<p><strong>Défenses actives :</strong> <span class="text-emerald-400">${totalDef} DEF</span> ${!townData.gatesClosed ? '<span class="text-red-400 font-bold">(PORTES OUVERTES !)</span>' : ''}</p>`);
+            report.push(`<p><strong>Défenses actives :</strong> <span class="text-emerald-400">${totalDef} DEF</span> ${!town.gatesClosed ? '<span class="text-red-400 font-bold">(PORTES OUVERTES !)</span>' : ''}</p>`);
 
-            const pUpdates = [];
-            Object.values(playersMap).forEach(p => {
+            players.forEach(p => {
                 if (p.status === 'Mort') return;
-                if (p.x !== 3 || p.y !== 3) {
+                if (p.x !== 4 || p.y !== 4) {
                     report.push(`<p class="text-red-400">☠️ <strong>${p.name}</strong> est resté dehors et a été dévoré !</p>`);
-                    pUpdates.push(updateDoc(playerDocRef(currentRoomCode, p.uid), { hp: 0, status: 'Mort' }));
-                } else if (!townData.gatesClosed || totalDef < hordeSize) {
-                    const dmg = !townData.gatesClosed ? 60 : 30;
+                    tx.update(playerDocRef(code, p.uid), { hp: 0, status: 'Mort' });
+                } else if (!town.gatesClosed || totalDef < hordeSize) {
+                    const dmg = !town.gatesClosed ? 60 : 30;
                     const newHp = Math.max(0, p.hp - dmg);
                     const newStatus = newHp === 0 ? 'Mort' : 'Blessé';
                     if (newStatus === 'Mort') {
@@ -1263,34 +1290,68 @@ window.takeBagFood = async () => {
                     } else {
                         report.push(`<p class="text-amber-300">⚠️ <strong>${p.name}</strong> a été blessé (-${dmg} PV).</p>`);
                     }
-                    pUpdates.push(updateDoc(playerDocRef(currentRoomCode, p.uid), { hp: newHp, status: newStatus, pa: p.maxPa, drankToday: false }));
+                    tx.update(playerDocRef(code, p.uid), { hp: newHp, status: newStatus, pa: p.maxPa, drankToday: false });
                 } else {
-                    pUpdates.push(updateDoc(playerDocRef(currentRoomCode, p.uid), { pa: p.maxPa, drankToday: false }));
+                    tx.update(playerDocRef(code, p.uid), { pa: p.maxPa, drankToday: false });
                 }
             });
 
-            if (townData.gatesClosed && totalDef >= hordeSize) {
+            if (town.gatesClosed && totalDef >= hordeSize) {
                 report.push(`<p class="text-emerald-400 font-bold mt-2">Victoire ! Les remparts ont tenu toute la nuit.</p>`);
             } else {
                 report.push(`<p class="text-red-400 font-bold mt-2">Brèche dans les défenses ! La ville a subi des pertes.</p>`);
             }
 
-            const nextDay = townData.day + 1;
+            const nextDay = town.day + 1;
             const nextEvent = EVENTS[Math.floor(Math.random() * EVENTS.length)];
-            const hasPump = (townData.projects || []).some(p => p.id === 'pompe' && p.built);
-            const reportHtml = report.join('');
-
-            await Promise.all(pUpdates);
-            await updateDoc(roomDocRef(currentRoomCode), {
+            const hasPump = (town.projects || []).some(p => p.id === 'pompe' && p.built);
+            const update = {
                 day: nextDay,
                 event: nextEvent.name,
                 wellRations: hasPump ? 5 : 3,
                 hordeMin: Math.round((8 + nextDay * 4) * nextEvent.hordeMod),
                 hordeMax: Math.round((12 + nextDay * 6) * nextEvent.hordeMod),
-                lastReportHtml: reportHtml,
-                lastReportDay: townData.day
+                lastReportHtml: report.join(''),
+                lastReportDay: town.day
+            };
+            if (auto) {
+                const next = new Date(town.lastMidnight + 'T12:00:00Z');
+                next.setUTCDate(next.getUTCDate() + 1);
+                update.lastMidnight = next.toISOString().slice(0, 10);
+            }
+            tx.update(roomDocRef(code), update);
+            return { nextDay, event: nextEvent.name };
             });
-            await postSystemMessage(`--- JOUR ${nextDay} : ${nextEvent.name} ---`);
+        }
+
+        let nightBusy = false;
+        async function runNights(auto) {
+            if (nightBusy || !currentRoomCode || !townData) return;
+            if (auto && townData.lastMidnight >= parisDate()) return;
+            nightBusy = true;
+            const code = currentRoomCode;
+            try {
+                let result;
+                do {
+                    result = await resolveNight(auto);
+                    if (result && currentRoomCode === code) {
+                        await postSystemMessage(`--- JOUR ${result.nextDay} : ${result.event} ---`);
+                    }
+                } while (auto && result && currentRoomCode === code);
+            } catch (err) {
+                console.error(err);
+            } finally {
+                nightBusy = false;
+            }
+        }
+        setInterval(() => runNights(true), 15000);
+
+        window.triggerNightAttack = async () => {
+            if (!townData || !currentUser) return;
+            playSound('attack');
+            document.body.classList.add('animate-shake');
+            setTimeout(() => document.body.classList.remove('animate-shake'), 500);
+            await runNights(false);
         };
 
         /* -----------------------------------------------------------------
@@ -1376,6 +1437,25 @@ window.takeBagFood = async () => {
             `).join('');
         }
 
+        function showZone(tile) {
+            const zones = [
+                [tile.isTown, '🏛️', 'BASTION (zone sûre)', '#047857'],
+                [tile.poiType === 'sncf_depot', '🚂', 'DÉPÔT SNCF', '#1d4ed8'],
+                [tile.poiType === 'cat_bar', '🐱', 'BAR À CHATS', '#be185d'],
+                [tile.poiType === 'nord_sur_erdre', '📡', 'NORD-SUR-ERDRE', '#6d28d9'],
+                [/voiture/i.test(tile.desc), '🚗', 'CARCASSE DE VOITURE', '#b91c1c'],
+                [/ferme/i.test(tile.desc), '🏚️', 'FERME EN RUINES', '#92400e'],
+                [/entrepôt/i.test(tile.desc), '🏭', 'ENTREPÔT EFFONDRÉ', '#475569'],
+                [/cratère/i.test(tile.desc), '💥', 'CRATÈRE', '#c2410c'],
+                [/station/i.test(tile.desc), '⛽', 'STATION-SERVICE', '#0f766e'],
+                [true, '🏜️', 'DÉSERT (rien de spécial)', '#a16207']
+            ];
+            const [, icon, title, color] = zones.find(z => z[0]);
+            const el = document.getElementById('tile-desc');
+            el.style.cssText = `background:${color};color:#fff;font-style:normal;border:2px solid #fde68a;border-radius:8px;padding:10px;margin:8px 0;text-align:center;`;
+            el.innerHTML = `<div style="font-size:40px;line-height:1.2">${icon}</div><div style="font-size:20px;font-weight:bold">${title}</div><div style="font-size:14px">${tile.desc}</div>`;
+        }
+
         function renderMap() {
             const grid = document.getElementById('world-grid');
             const tiles = JSON.parse(townData.mapJson || '[]');
@@ -1403,7 +1483,7 @@ window.takeBagFood = async () => {
                 if (cur) {
                     const hereNames = players.filter(p => p.status !== 'Mort' && p.x === cur.x && p.y === cur.y).map(p => p.name).join(', ') || 'Personne';
                     document.getElementById('tile-coords').textContent = `Coordonnées : (${cur.x - 4}, ${cur.y - 4})${cur.isTown ? ' — Ville' : ''}`;
-                    document.getElementById('tile-desc').textContent = cur.desc;
+                    showZone(cur);
                     document.getElementById('tile-zombies').textContent = cur.zombies;
                     document.getElementById('tile-scavenged').textContent = cur.isTown ? 'Ville' : (cur.scavenged ? 'Épuisée' : 'À fouiller');
                     document.getElementById('tile-players').textContent = hereNames;
