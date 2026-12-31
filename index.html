@@ -861,6 +861,9 @@ window.history.replaceState({}, '', url);
         }
 
         window.leaveTown = () => {
+            const name = getMe()?.name;
+            lastPlace = '';
+            if (name) setDoc(profileRef(name), { room: null }, { merge: true }).then(() => renderFriends());
             if (unsubTown) unsubTown();
             if (unsubPlayers) unsubPlayers();
             if (unsubChat) unsubChat();
@@ -1670,7 +1673,7 @@ window.takeBagFood = async () => {
                                 ${p.name.charAt(0).toUpperCase()}
                             </span>
                             <div>
-                                <p class="font-bold text-[#e7dcc8]">${nameTag(p)} ${p.uid === townData.hostUid ? '<span title="Fondateur">👑</span>' : ''}</p>
+                                <p class="font-bold text-[#e7dcc8]">${nameTag(p)} ${p.uid !== myPlayerId ? `<button data-friend="${esc(p.name)}" title="Ajouter en ami">➕</button>` : ''} ${p.uid === townData.hostUid ? '<span title="Fondateur">👑</span>' : ''}</p>
                                 <p class="text-[10px] text-[#a39581]">${loc}</p>
                             </div>
                         </div>
@@ -1701,6 +1704,87 @@ window.takeBagFood = async () => {
             }).join('');
         }
 
+        // ---- Amis ----
+        const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+        const friendKey = n => 'p_' + encodeURIComponent(n.trim().toLowerCase());
+        const profileRef = n => doc(db, 'artifacts', appId, 'public', 'data', 'cendre_profiles', friendKey(n));
+        const myName = () => currentRoomCode ? getMe()?.name : document.getElementById('input-pseudo').value.trim();
+        const readProfile = async n => (await getDoc(profileRef(n))).data();
+
+        const panel = document.createElement('div');
+        panel.className = 'panel-bg rust-border rounded-xl p-4 text-sm';
+        panel.style.cssText = 'width:100%;max-width:300px;align-self:center';
+        panel.innerHTML = `<h2 class="font-bold text-amber-200">👥 Mes amis</h2>
+            <div style="display:flex;gap:6px;margin:8px 0">
+                <input id="friend-input" maxlength="16" placeholder="Pseudo d'un ami" class="bg-[#14100e] border border-[#5c4033] rounded px-2 py-1" style="flex:1;min-width:0">
+                <button id="friend-add" class="btn-action px-3 py-1 rounded font-bold">Ajouter</button>
+            </div><div id="friend-list" class="text-xs"></div>`;
+        const lobby = document.getElementById('lobby-screen');
+        lobby.style.cssText = 'flex-wrap:wrap;gap:16px';
+        lobby.appendChild(panel);
+
+        async function renderFriends() {
+            const list = document.getElementById('friend-list');
+            const name = myName();
+            if (!currentUser || currentRoomCode) return;
+            if (!name) { list.textContent = 'Entrez votre pseudo pour voir vos amis.'; return; }
+            try {
+                const friends = (await readProfile(name))?.friends || [];
+                const rows = await Promise.all(friends.map(async f => {
+                    const p = await readProfile(f);
+                    const on = p?.room && Date.now() - p.lastSeen < 180000;
+                    return { on, html: `<div class="card-bg border border-[#4a3525] rounded p-2" style="margin-top:6px">
+                        ${on ? '🟢' : '⚫'} <b>${esc(p?.name || f)}</b> — ${on ? `en ligne<br>Ville <b>${esc(p.room)}</b>, jour ${Number(p.day)} <button class="btn-action px-2 py-1 rounded" data-join="${esc(p.room)}">Rejoindre</button>` : 'hors ligne'}
+                        <button data-remove="${esc(f)}" title="Retirer" style="float:right">✖</button></div>` };
+                }));
+                list.innerHTML = rows.sort((a, b) => !!b.on - !!a.on).map(r => r.html).join('') || 'Aucun ami pour le moment.';
+            } catch (err) {
+                console.error(err);
+                list.textContent = 'Impossible de charger les amis.';
+            }
+        }
+
+        async function changeFriend(friend, add) {
+            const name = myName();
+            if (!name) return showToast('Entrez d\'abord votre pseudo.', 'danger');
+            if (!friend || friendKey(friend) === friendKey(name)) return;
+            try {
+                if (add && !(await readProfile(friend))) return showToast('Pseudo introuvable : votre ami doit d\'abord entrer dans une ville avec la nouvelle version.', 'danger');
+                const old = (await readProfile(name))?.friends || [];
+                const friends = old.filter(f => friendKey(f) !== friendKey(friend));
+                if (add) friends.push(friend);
+                await setDoc(profileRef(name), { name, friends }, { merge: true });
+                showToast(add ? 'Ami ajouté !' : 'Ami retiré.', 'success');
+                renderFriends();
+            } catch (err) {
+                console.error(err);
+                showToast('Erreur avec la liste d\'amis.', 'danger');
+            }
+        }
+
+        document.addEventListener('click', e => {
+            const d = e.target.dataset || {};
+            if (e.target.id === 'friend-add') changeFriend(document.getElementById('friend-input').value.trim(), true);
+            if (d.friend) changeFriend(d.friend, true);
+            if (d.remove) changeFriend(d.remove, false);
+            if (d.join) { document.getElementById('input-code').value = d.join; window.joinTown(); }
+        });
+        document.getElementById('input-pseudo').addEventListener('change', renderFriends);
+
+        // Signal de présence
+        let lastBeat = 0, lastPlace = '';
+        async function beat() {
+            const name = currentRoomCode && getMe()?.name;
+            if (!name || !townData) return;
+            const place = name + currentRoomCode + townData.day;
+            if (place === lastPlace && Date.now() - lastBeat < 60000) return;
+            lastPlace = place; lastBeat = Date.now();
+            await setDoc(profileRef(name), { name, room: currentRoomCode, day: townData.day, lastSeen: lastBeat }, { merge: true });
+        }
+        setInterval(() => beat().catch(console.error), 5000);
+        setInterval(renderFriends, 30000);
+        setTimeout(renderFriends, 2500);
+
         // Lancement
         initFirebase();
         window.addEventListener('DOMContentLoaded', () => {
@@ -1730,6 +1814,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
-<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 4</div>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 5</div>
 </body>
 </html>
