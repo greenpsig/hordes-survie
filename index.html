@@ -494,6 +494,7 @@
             eau: { label: 'Café', icon: '☕' },
             seringue: { label: 'Seringue', icon: '💉' },
             defib: { label: 'Défibrillateur', icon: '⚡' },
+            piles: { label: 'Pile', icon: '🔋' },
             nourriture: { label: 'Nourriture', icon: '🥫' }
         };
 
@@ -643,6 +644,7 @@
 
   // Coordonnées fixes (ou ajustables) des 3 points d'intérêt
   const pois = {
+    '4,2': { poiType: 'camp', poiName: 'Campement de fortune', desc: 'Campement de fortune — Un feu éteint et du matériel abandonné.', loot: {} },
     '4,7': { poiType: 'boutique', poiName: 'Les folies de Marie', desc: 'Les folies de Marie — Un magasin de vêtements, avec des tenues anti-radiation.', loot: {} },
     '4,6': { poiType: 'prairie', poiName: 'Prairie', desc: 'Prairie — De l\'herbe, du bois, du café sauvage… et un poney.', loot: {} },
     '7,7': { poiType: 'osteo', poiName: 'Cabinet d\'ostéopathie', desc: 'Cabinet d\'ostéopathie — Des tiroirs pleins de matériel.', loot: {} },
@@ -906,7 +908,7 @@ window.history.replaceState({}, '', url);
                 townData = snap.data();
                 upgradeTown().catch(console.error);
                 const map = JSON.parse(townData.mapJson);
-                const missing = ['osteo', 'prairie', 'boutique'].filter(k => !map.some(t => t.poiType === k));
+                const missing = ['osteo', 'prairie', 'boutique', 'camp'].filter(k => !map.some(t => t.poiType === k));
                 if (missing.length) {
                     const add = generateMapFlat().filter(t => missing.includes(t.poiType));
                     updateDoc(roomDocRef(code), { mapJson: JSON.stringify(map.map(t => (!t.poiType && add.find(n => n.x === t.x && n.y === t.y)) || t)) });
@@ -1151,10 +1153,90 @@ window.history.replaceState({}, '', url);
             if (!inTown) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), cost);
             await updateDoc(roomDocRef(currentRoomCode), { ...(inTown ? cost : {}), [k + '.fedDay']: townData.day });
         };
+        window.takeBag = async () => { await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { duvet: true }); showToast('Duvet pas très confortable récupéré !', 'success'); };
+        window.takeKit = async () => {
+            const b = townData.bank;
+            if (!(b.bois >= 5 && b.ferraille >= 2)) return showToast('Il faut 5 bois et 2 ferraille en banque.', 'danger');
+            await updateDoc(roomDocRef(currentRoomCode), { 'bank.bois': b.bois - 5, 'bank.ferraille': b.ferraille - 2 });
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { kit: true });
+        };
+        window.buildShelter = async () => {
+            const me = getMe(), bp = me.backpack || {}, up = { shelter: `${me.x},${me.y},${townData.day}` };
+            if (me.kit) up.kit = false;
+            else if (bp.bois >= 5 && bp.ferraille >= 2) Object.assign(up, { 'backpack.bois': bp.bois - 5, 'backpack.ferraille': bp.ferraille - 2 });
+            else return showToast('Il faut un kit d\'abri, ou 5 bois et 2 ferraille dans le sac.', 'danger');
+            await updateDoc(playerDocRef(currentRoomCode, myPlayerId), up);
+            showToast('⛺ Abri monté : restez sur cette case cette nuit.', 'success');
+        };
+
+        // ---- La grotte (façon Game Boy), 3x3, sans PA ----
+        const NEWS = {
+            '0,0': ['📰 La Gazette de Cendre', 'Une nouvelle maladie se transmet par morsure. Les autorités appellent au calme.'],
+            '2,0': ['📰 Dernière édition', 'Les villes s\'effondrent une à une. Chez les survivants, la peur cède à la résignation.'],
+            '0,2': ['📰 Feuille ronéotypée', 'Ne baissez pas les bras : de petits groupes de résistants luttent un peu partout.']
+        };
+        const cave = document.createElement('div');
+        cave.style.cssText = 'position:fixed;inset:0;z-index:55;background:#0f380f;color:#9bbc0f;display:none;flex-direction:column;align-items:center;gap:10px;padding:16px;overflow:auto;text-align:center;font-family:monospace';
+        document.body.appendChild(cave);
+        let hx, hy, monsters, note;
+        function drawCave() {
+            let cells = '';
+            for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) {
+                const icon = x === hx && y === hy ? '🧝' : NEWS[`${x},${y}`] ? '📰' : x === 1 && y === 0 ? '📻' : x === 1 && y === 2 ? '🚪' : '🪨';
+                cells += `<button data-cell="${x},${y}" style="width:80px;height:80px;font-size:40px;background:#8bac0f;border:4px solid #306230;filter:grayscale(1) sepia(1) hue-rotate(35deg) saturate(3)">${icon}</button>`;
+            }
+            cave.innerHTML = `<b style="font-size:20px">LA GROTTE</b><div style="display:grid;grid-template-columns:repeat(3,80px);border:8px solid #306230">${cells}</div>
+                <p style="max-width:280px;min-height:70px">${note}</p><button data-exit="1" style="border:3px solid #9bbc0f;padding:8px 20px">SORTIR</button>`;
+        }
+        window.enterCave = () => {
+            hx = 1; hy = 2; note = 'Touchez une case voisine pour avancer.';
+            monsters = ['0,1', '1,1', '2,1', '2,2'].filter(() => Math.random() < 0.35);
+            cave.style.display = 'flex'; drawCave();
+        };
+        cave.addEventListener('click', async e => {
+            if (e.target.dataset.exit) { cave.style.display = 'none'; return; }
+            const key = e.target.dataset.cell;
+            if (!key) return;
+            const [x, y] = key.split(',').map(Number);
+            if (Math.abs(x - hx) + Math.abs(y - hy) !== 1) return;
+            hx = x; hy = y; note = '...';
+            const me = getMe();
+            if (monsters.includes(key)) {
+                monsters = monsters.filter(m => m !== key);
+                if (me.armor) note = '🧟 Un zombie ! Votre armure vous protège, vous l\'éliminez.';
+                else {
+                    const hp = Math.max(0, me.hp - 25);
+                    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { hp, status: hp ? 'Blessé' : 'Mort' });
+                    note = '🧟 Un zombie vous mord ! -25 PV.';
+                    if (!hp) cave.style.display = 'none';
+                }
+            } else if (NEWS[key]) note = `<b>${NEWS[key][0]}</b><br>${NEWS[key][1]}`;
+            else if (key === '1,0') {
+                const bank = townData.bank.piles || 0, bag = me.backpack?.piles || 0;
+                if (!townData.radio && bank + bag >= 2) {
+                    const fromBag = Math.min(2, bag);
+                    await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { 'backpack.piles': bag - fromBag });
+                    await updateDoc(roomDocRef(currentRoomCode), { radio: true, 'bank.piles': bank - (2 - fromBag) });
+                    townData.radio = true;
+                }
+                note = townData.radio ? '📻 « …ici la Résistance… nous ne sommes pas seuls… tenez vos murs… d\'autres groupes luttent… ne renoncez pas… »' : '📻 Une radio… mais pas de piles.';
+            }
+            drawCave();
+        });
+
         window.takeSuit = async () => { await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { suit: true }); showToast('Tenue anti-radiation enfilée !', 'success'); };
 
         // Carte 15x15 quand les quatre défenses atteignent le niveau 3
+        function addCave(map) {
+            const spots = map.filter(t => t.x >= 10 && t.y >= 9 && !t.rad && !t.poiType);
+            const t = spots[Math.floor(Math.random() * spots.length)];
+            Object.assign(t, { poiType: 'cave', poiName: 'Entrée de grotte', desc: 'Entrée de grotte — Un courant d\'air froid en sort.', zombies: 1 });
+        }
         async function growMap() {
+            if (currentRoomCode && townData?.big) {
+                const m = JSON.parse(townData.mapJson);
+                if (!m.some(t => t.poiType === 'cave')) { addCave(m); await updateDoc(roomDocRef(currentRoomCode), { mapJson: JSON.stringify(m) }); }
+            }
             const ready = t => t && !t.big && ['muraille', 'tranchee', 'barbeles', 'guet'].every(id => t.projects.some(p => p.id === id && p.level >= 3));
             if (!currentRoomCode || !ready(townData)) return;
             const grown = await runTransaction(db, async (tx) => {
@@ -1170,6 +1252,7 @@ window.history.replaceState({}, '', url);
                         desc: core ? 'Le réacteur de la centrale nucléaire.' : rad ? 'Zone irradiée autour du réacteur.' : 'Désert de cendres balayé par le vent.' });
                 }
                 map.sort((p, q) => p.y - q.y || p.x - q.x);
+                addCave(map);
                 tx.update(roomDocRef(currentRoomCode), { big: true, mapJson: JSON.stringify(map) });
                 return true;
             });
@@ -1303,6 +1386,10 @@ window.history.replaceState({}, '', url);
                     else if (!myPony()) h += btn('🐴 Monter ' + PONIES[k], `window.mountPony('${k}')`);
                     if (!fed) h += btn(`🥕 Nourrir ${PONIES[k]} (1 café + 1 nourriture)`, `window.feedPony('${k}')`);
                 }
+                if (tile.poiType === 'boutique' && !me.duvet) h += btn('🛌 Prendre un duvet', 'window.takeBag()');
+                if (tile.isTown && me.duvet && !me.kit) h += btn('🎒 Préparer un abri (5 bois, 2 ferraille)', 'window.takeKit()');
+                if (!tile.isTown && me.duvet) h += me.shelter === `${me.x},${me.y},${townData.day}` ? '<span class="text-xs">⛺ Abri monté pour cette nuit</span>' : btn('⛺ Monter un abri de fortune', 'window.buildShelter()');
+                if (tile.poiType === 'cave') h += btn('🕳️ Entrer dans la grotte', 'window.enterCave()');
                 if (tile.poiType === 'boutique' && !me.suit) h += btn('🥼 Prendre une tenue anti-radiation', 'window.takeSuit()');
             const l = townData.loic || {};
                 const carrier = l.carrier && playersMap[l.carrier]?.status !== 'Mort' ? l.carrier : null;
@@ -1504,7 +1591,7 @@ window.takeBagFood = async () => {
                     await updateDoc(roomDocRef(currentRoomCode), { bank: newBank });
                     await postSystemMessage(`🎒 ${me.name} rentre en ville et dépose : ${deposited.join(', ')}.`);
                 }
-            } else if (target && target.zombies > 0 && Math.random() < 0.3) {
+            } else if (target && target.zombies > 0 && !(me.armor && target.zombies <= 3) && Math.random() < 0.3) {
                 newHp = Math.max(0, newHp - 25);
                 newStatus = newHp === 0 ? 'Mort' : 'Blessé';
                 showToast(`Un zombie vous a attaqué ! (-25 PV)`, 'danger');
@@ -1535,9 +1622,13 @@ window.takeBagFood = async () => {
             const pool = ['bois', 'ferraille', 'eau', 'nourriture'];
             const item = pool[Math.floor(Math.random() * pool.length)];
             const qty = Math.floor(Math.random() * 2) + 1;
-            const special = { osteo: { seringue: 1 + Math.floor(Math.random() * 5), defib: 1, eau: 2 }, prairie: { bois: 4, eau: 3 } }[tile.poiType] || (tile.poiType && tile.poiLoot ? Object.fromEntries(Object.entries(tile.poiLoot).filter(([k, v]) => k !== 'surprise' && v > 0)) : null);
+            const special = { osteo: { seringue: 1 + Math.floor(Math.random() * 5), defib: 1, eau: 2 }, prairie: { bois: 4, eau: 3 }, reactor: { seringue: 3, defib: 1, nourriture: 8 }, camp: { piles: 2 } }[tile.poiType] || (tile.poiType && tile.poiLoot ? Object.fromEntries(Object.entries(tile.poiLoot).filter(([k, v]) => k !== 'surprise' && v > 0)) : null);
             const loot = special || { [item]: qty };
             const newBackpack = { ...me.backpack };
+            if (tile.poiType === 'camp') {
+                await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { armor: true });
+                openModal('🦺 Armure légère', '<p>Vous l\'enfilez : de 1 à 3 zombies sur une case ne vous blessent plus. Sans effet sur les radiations.</p>');
+            }
             for (const [k, v] of Object.entries(loot)) newBackpack[k] = (newBackpack[k] || 0) + v;
 
             await updateDoc(roomDocRef(currentRoomCode), { mapJson: JSON.stringify(tiles) });
@@ -1638,7 +1729,10 @@ window.takeBagFood = async () => {
             const setP = (p, o) => { Object.assign(p, o); tx.update(playerDocRef(code, p.uid), o); };
             players.forEach(p => {
                 if (p.status === 'Mort') return;
-                if (p.x !== 4 || p.y !== 4) {
+                if ((p.x !== 4 || p.y !== 4) && p.shelter === `${p.x},${p.y},${town.day}`) {
+                    report.push(`<p class="text-emerald-400">⛺ <strong>${p.name}</strong> a passé la nuit dehors, à l'abri.</p>`);
+                    setP(p, { pa: p.maxPa, drankToday: false });
+                } else if (p.x !== 4 || p.y !== 4) {
                     report.push(`<p class="text-red-400">☠️ <strong>${p.name}</strong> est resté dehors et a été dévoré !</p>`);
                     setP(p, { hp: 0, status: 'Mort' });
                 } else if (!town.gatesClosed || totalDef < hordeSize) {
@@ -1810,6 +1904,8 @@ window.takeBagFood = async () => {
         function showZone(tile) {
             const zones = [
                 [tile.poiType === 'reactor' || tile.rad, '☢️', 'ZONE IRRADIÉE', '#3f6212'],
+                [tile.poiType === 'cave', '🕳️', 'ENTRÉE DE GROTTE', '#306230'],
+                [tile.poiType === 'camp', '⛺', 'CAMPEMENT DE FORTUNE', '#9a3412'],
                 [tile.poiType === 'boutique', '👗', 'LES FOLIES DE MARIE', '#a21caf'],
                 [tile.poiType === 'prairie', '🌾', 'PRAIRIE', '#4d7c0f'],
                 [tile.poiType === 'osteo', '🩺', "CABINET D'OSTÉOPATHIE", '#0369a1'],
@@ -2029,6 +2125,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
-<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 9</div>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 10</div>
 </body>
 </html>
