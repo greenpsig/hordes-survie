@@ -849,9 +849,11 @@ window.history.replaceState({}, '', url);
             }
             const pRef = playerDocRef(code, myPlayerId);
             const pSnap = await getDoc(pRef);
+            const finisher = (await readProfile(pseudo))?.finisher;
             if (!pSnap.exists()) {
                 await setDoc(pRef, {
                     uid: myPlayerId,
+                    badge: !!finisher,
                     name: pseudo,
                     color: getPlayerColor(myPlayerId),
                     hp: 100,
@@ -1030,7 +1032,7 @@ window.history.replaceState({}, '', url);
         endScreen.innerHTML = '<div style="font-size:60px">💀</div><h2 style="font-size:28px;font-weight:bold">La ville est détruite</h2><p>Le dernier citoyen est mort. La partie est terminée.</p><button class="btn-action px-4 py-2 rounded font-bold" onclick="window.leaveTown()">Retour à l\'accueil</button>';
         document.body.appendChild(endScreen);
         setInterval(async () => {
-            endScreen.style.display = currentRoomCode && townData?.over ? 'flex' : 'none';
+            endScreen.style.display = currentRoomCode && townData?.over && !townData.won ? 'flex' : 'none';
             const list = Object.values(playersMap);
             if (!currentRoomCode || !townData || townData.over || !list.length || list.some(p => p.status !== 'Mort')) return;
             const code = currentRoomCode;
@@ -1078,11 +1080,13 @@ window.history.replaceState({}, '', url);
                     return '🐈 Scrooge file par les portes ouvertes…';
                 }
                 if (!town.gatesClosed || !cat.out) return null;
-                const item = ['bois', 'ferraille', 'eau', 'nourriture', null][Math.floor(Math.random() * 5)];
-                const up = { 'cat.out': false };
-                if (item) up['bank.' + item] = (town.bank[item] || 0) + 1;
+                let item = ['bois', 'ferraille', 'eau', 'nourriture', null][Math.floor(Math.random() * 5)];
+                if (item && cat.worship && Math.random() < 0.5) item = ['seringue', 'defib'][Math.floor(Math.random() * 2)];
+                const qty = cat.pet && Math.random() < 0.5 ? 2 : 1;
+                const up = { 'cat.out': false, 'cat.pet': false, 'cat.worship': false };
+                if (item) up['bank.' + item] = (town.bank[item] || 0) + qty;
                 tx.update(roomDocRef(currentRoomCode), up);
-                return item ? `🐈 Scrooge rentre avec +1 ${RESOURCES_META[item].label} !` : '🐈 Scrooge rentre bredouille. C\'est un chat.';
+                return item ? `🐈 Scrooge rentre avec +${qty} ${RESOURCES_META[item].label} !` : '🐈 Scrooge rentre bredouille. C\'est un chat.';
             });
             if (message) await postSystemMessage(message);
         }
@@ -1110,7 +1114,7 @@ window.history.replaceState({}, '', url);
         };
 
         function nameTag(p) {
-            return p.stain && townData && p.coffeeDay === townData.day ? `<span style="color:${p.stain}">${p.name}</span>` : p.name;
+            return (p.badge ? '🏅' : '') + (p.stain && townData && p.coffeeDay === townData.day ? `<span style="color:${p.stain}">${p.name}</span>` : p.name);
         }
 
         // ---- Soins ----
@@ -1211,7 +1215,10 @@ window.history.replaceState({}, '', url);
                     note = '🧟 Un zombie vous mord ! -25 PV.';
                     if (!hp) cave.style.display = 'none';
                 }
-            } else if (NEWS[key]) note = `<b>${NEWS[key][0]}</b><br>${NEWS[key][1]}`;
+            } else if (NEWS[key]) {
+                note = `<b>${NEWS[key][0]}</b><br>${NEWS[key][1]}`;
+                if (key === '2,2' && !townData.path) await updateDoc(roomDocRef(currentRoomCode), { path: true });
+            }
             else if (key === '1,0') {
                 const bank = townData.bank.piles || 0, bag = me.backpack?.piles || 0;
                 if (!townData.radio && bank + bag >= 2) {
@@ -1263,6 +1270,91 @@ window.history.replaceState({}, '', url);
             const show = currentRoomCode && inTown && townData?.radio && townData.projects.some(p => p.id === 'guet' && (p.level > 0 || p.built));
             tuner.style.display = show ? 'block' : 'none';
             if (!show || !document.getElementById('freq').offsetParent) { staticNoise.pause(); clearTimeout(lockTimer); }
+        }, 1000);
+
+        const inTownAlive = p => p && p.status !== 'Mort' && p.x === 4 && p.y === 4;
+        window.catCare = async (key, cost) => {
+            if (!inTownAlive(getMe()) || townData.cat?.[key] || !(await spendMyPA(cost))) return;
+            await updateDoc(roomDocRef(currentRoomCode), { ['cat.' + key]: true });
+            sounds.meow();
+        };
+        window.buildChariot = async () => {
+            const b = townData.bank;
+            if (townData.chariot || !inTownAlive(getMe())) return;
+            if (!(b.bois >= 10 && b.ferraille >= 8)) return showToast('Il faut 10 bois et 8 ferraille en banque.', 'danger');
+            await updateDoc(roomDocRef(currentRoomCode), { chariot: true, 'bank.bois': b.bois - 10, 'bank.ferraille': b.ferraille - 8 });
+            await postSystemMessage('🛒 La chariote est prête ! Tous les survivants doivent y monter.');
+        };
+        window.board = async () => {
+            if (inTownAlive(getMe())) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { aboard: true });
+        };
+        function renderCamp() {
+            let box = document.getElementById('camp-box');
+            if (!box) { box = document.createElement('div'); box.id = 'camp-box'; document.getElementById('projects-grid').before(box); }
+            const btn = (label, call) => `<button class="btn-action text-xs px-3 py-2 rounded font-bold" onclick="${call}">${label}</button>`;
+            const cat = townData.cat || {};
+            let h = '';
+            if (cat.state === 'town') h += `<p><b>🐈 Scrooge</b> ${cat.pet ? '✅ caressé' : btn('Caresser (1 PA)', "window.catCare('pet', 1)")} ${cat.worship ? '✅ vénéré' : btn('Vénérer (2 PA)', "window.catCare('worship', 2)")}</p>`;
+            if (townData.chariot) {
+                const alive = Object.values(playersMap).filter(p => p.status !== 'Mort');
+                h += `<p><b>🛒 Chariote</b> : ${alive.filter(p => p.aboard && inTownAlive(p)).length}/${alive.length} à bord ${btn('Monter dans la chariote', 'window.board()')}</p>`;
+            } else if (townData.big && townData.radio && townData.path && townData.pony2?.place === 'town') h += `<p>${btn('🛒 Construire la chariote (10 bois, 8 ferraille)', 'window.buildChariot()')}</p>`;
+            box.innerHTML = h ? `<div class="card-bg rust-border rounded p-3 text-xs" style="margin-bottom:12px">${h}</div>` : '';
+        }
+
+        // ---- Les montagnes et la victoire ----
+        window.crossMountains = async () => {
+            const code = currentRoomCode;
+            if (getMe()?.status === 'Mort' || townData.over) return;
+            const list = (await getDocs(playersColRef(code))).docs;
+            const alive = list.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status !== 'Mort');
+            if (!alive.every(p => p.aboard && inTownAlive(p))) return showToast('Tous les survivants vivants doivent être dans la chariote !', 'danger');
+            await updateDoc(roomDocRef(code), { over: true, won: { day: townData.day, alive: alive.map(p => p.name), dead: list.length - alive.length } });
+            for (const p of alive) {
+                await updateDoc(playerDocRef(code, p.id), { badge: true });
+                await setDoc(profileRef(p.name), { name: p.name, finisher: true }, { merge: true });
+            }
+        };
+        function renderMountains() {
+            let col = document.getElementById('mountains');
+            if (!col) {
+                const grid = document.getElementById('world-grid'), wrap = document.createElement('div');
+                wrap.style.cssText = 'display:flex;gap:4px';
+                grid.before(wrap);
+                col = document.createElement('button');
+                col.id = 'mountains';
+                col.innerHTML = '⛰️<br>⛰️<br>⛰️<br>⛰️<br>⛰️';
+                col.style.cssText = 'background:#44403c;border-radius:6px;padding:4px;line-height:3';
+                col.onclick = () => window.crossMountains();
+                wrap.append(grid, col);
+            }
+            col.style.display = townData.chariot ? 'block' : 'none';
+        }
+
+        const winScreen = document.createElement('div');
+        winScreen.style.cssText = 'position:fixed;inset:0;z-index:70;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px';
+        winScreen.innerHTML = '<canvas width="600" height="600" style="max-width:100%;max-height:75%;border-radius:12px"></canvas><button id="win-save" class="btn-action px-4 py-2 rounded font-bold">📥 Télécharger l\'image</button><button class="btn-action px-4 py-2 rounded font-bold" onclick="window.leaveTown()">Retour à l\'accueil</button>';
+        document.body.appendChild(winScreen);
+        winScreen.querySelector('#win-save').onclick = () => {
+            const a = document.createElement('a');
+            a.download = 'victoire-lalaponie.png';
+            a.href = winScreen.querySelector('canvas').toDataURL('image/png');
+            a.click();
+        };
+        setInterval(() => {
+            const won = currentRoomCode && townData?.won;
+            if (won && winScreen.style.display === 'none') {
+                const c = winScreen.querySelector('canvas').getContext('2d');
+                const line = (t, y, size, color) => { c.fillStyle = color; c.font = `bold ${size}px serif`; c.textAlign = 'center'; c.fillText(t, 300, y, 560); };
+                c.fillStyle = '#1c1613'; c.fillRect(0, 0, 600, 600);
+                line('🏔️ Bienvenue en LALAPONIE !', 70, 38, '#fff');
+                line(String(won.day), 250, 150, '#facc15');
+                line('jours survécus', 300, 34, '#facc15');
+                line(`${won.alive.length} survivant(s)`, 390, 44, '#4ade80');
+                line(won.alive.join(', '), 430, 24, '#4ade80');
+                line(`${won.dead} mort(s)`, 510, 44, '#f87171');
+            }
+            winScreen.style.display = won ? 'flex' : 'none';
         }, 1000);
 
         window.takeSuit = async () => { await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { suit: true }); showToast('Tenue anti-radiation enfilée !', 'success'); };
@@ -1895,6 +1987,8 @@ window.takeBagFood = async () => {
 
         function renderProjects() {
             renderLoic();
+            renderCamp();
+            renderMountains();
             const container = document.getElementById('projects-grid');
             container.innerHTML = (townData.projects || []).map(p => {
                 const pct = Math.min(100, Math.round((p.paDone / p.paReq) * 100));
@@ -2166,6 +2260,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
-<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 11</div>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 12</div>
 </body>
 </html>
