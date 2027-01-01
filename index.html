@@ -1261,13 +1261,14 @@ window.history.replaceState({}, '', url);
                     return true;
                 });
                 staticNoise.pause();
-                if (first) await postSystemMessage('📻 …krrrr… ici la Rés…tance… un endroit sécur…sé… avec de la nourr…ture et du café pour t…s… krrr… venez en LALAPONIE ! …krrrr…');
+                if (first) await postSystemMessage('📻 …krrrr… ici la Rés…tance… un endroit sécur…sé… à l\'abri des rad…ations… de l\'autre côté des mont…gnes… avec de la nourr…ture et du café pour t…s… krrr… venez en LALAPONIE ! …krrrr…');
                 document.getElementById('freq-hint').textContent = 'Message reçu ! Il est écrit dans « Radio & Forum ».';
             }, 2000);
         });
         setInterval(() => {
             const inTown = getMe()?.x === 4 && getMe()?.y === 4 && getMe()?.status !== 'Mort';
-            const show = currentRoomCode && inTown && townData?.radio && townData.projects.some(p => p.id === 'guet' && (p.level > 0 || p.built));
+            if (!inTown || !currentRoomCode) climbed = false;
+            const show = climbed && townData?.radio && townData.projects.some(p => p.id === 'guet' && p.level >= 6);
             tuner.style.display = show ? 'block' : 'none';
             if (!show || !document.getElementById('freq').offsetParent) { staticNoise.pause(); clearTimeout(lockTimer); }
         }, 1000);
@@ -1281,12 +1282,28 @@ window.history.replaceState({}, '', url);
         window.buildChariot = async () => {
             const b = townData.bank;
             if (townData.chariot || !inTownAlive(getMe())) return;
+            if (!(parked('pony') && parked('pony2'))) return showToast('La chariote est trop lourde pour un seul poney.', 'danger');
             if (!(b.bois >= 10 && b.ferraille >= 8)) return showToast('Il faut 10 bois et 8 ferraille en banque.', 'danger');
             await updateDoc(roomDocRef(currentRoomCode), { chariot: true, 'bank.bois': b.bois - 10, 'bank.ferraille': b.ferraille - 8 });
             await postSystemMessage('🛒 La chariote est prête ! Tous les survivants doivent y monter.');
         };
         window.board = async () => {
             if (inTownAlive(getMe())) await updateDoc(playerDocRef(currentRoomCode, myPlayerId), { aboard: true });
+        };
+        const parked = k => townData[k]?.place === 'town' && !riderOf(k);
+        let climbed = false;
+        window.tryRadio = () => {
+            if (!inTownAlive(getMe())) return showToast('Il faut être en ville.', 'danger');
+            staticNoise.volume = 1;
+            staticNoise.play().catch(console.error);
+            setTimeout(() => staticNoise.pause(), 3000);
+            showToast('📻 Krrrr… vous captez mal.', 'danger');
+        };
+        window.climbTower = () => {
+            if (!inTownAlive(getMe())) return showToast('Il faut être en ville.', 'danger');
+            if (!townData.radio) return showToast('Il n\'y a rien à faire ici.', 'danger');
+            climbed = true;
+            showToast('Vous êtes en haut de la tour. Cherchez la fréquence !', 'success');
         };
         function renderCamp() {
             let box = document.getElementById('camp-box');
@@ -1298,14 +1315,25 @@ window.history.replaceState({}, '', url);
             if (townData.chariot) {
                 const alive = Object.values(playersMap).filter(p => p.status !== 'Mort');
                 h += `<p><b>🛒 Chariote</b> : ${alive.filter(p => p.aboard && inTownAlive(p)).length}/${alive.length} à bord ${btn('Monter dans la chariote', 'window.board()')}</p>`;
-            } else if (townData.big && townData.radio && townData.path && townData.pony2?.place === 'town') h += `<p>${btn('🛒 Construire la chariote (10 bois, 8 ferraille)', 'window.buildChariot()')}</p>`;
+            } else if (townData.radio && townData.path) {
+                const n = ['pony', 'pony2'].filter(parked).length;
+                if (n) h += `<p>${btn('🛒 Construire la chariote (10 bois, 8 ferraille)', 'window.buildChariot()')}</p>`;
+            }
+            const stall = k => `<span style="border:2px solid #92400e;border-radius:6px;padding:8px;display:inline-block;margin:0 6px 6px 0">🛖 Stabule : ${parked(k) ? '🐴 ' + PONIES[k] : 'vide'}</span>`;
+            h += `<div>${stall('pony')}${townData.big ? stall('pony2') : ''}</div>`;
+            if (townData.radio) h += `<p>${btn('📻 Essayer la radio', 'window.tryRadio()')}</p>`;
+            if (townData.big) {
+                const high = townData.projects.some(p => p.id === 'guet' && p.level >= 6);
+                h += `<p><button class="btn-action text-xs px-3 py-2 rounded font-bold" ${high ? '' : 'disabled style="opacity:.4;cursor:not-allowed"'} onclick="window.climbTower()">🗼 Monter à la tour de guet</button></p>`;
+            }
             box.innerHTML = h ? `<div class="card-bg rust-border rounded p-3 text-xs" style="margin-bottom:12px">${h}</div>` : '';
         }
 
         // ---- Les montagnes et la victoire ----
         window.crossMountains = async () => {
             const code = currentRoomCode;
-            if (getMe()?.status === 'Mort' || townData.over) return;
+            if (getMe()?.status === 'Mort' || townData.over || !townData.heard) return;
+            if (!townData.chariot) return showToast('Impossible de traverser les montagnes à pied. Il faudrait une chariote.', 'danger');
             const list = (await getDocs(playersColRef(code))).docs;
             const alive = list.map(d => ({ id: d.id, ...d.data() })).filter(p => p.status !== 'Mort');
             if (!alive.every(p => p.aboard && inTownAlive(p))) return showToast('Tous les survivants vivants doivent être dans la chariote !', 'danger');
@@ -1328,7 +1356,7 @@ window.history.replaceState({}, '', url);
                 col.onclick = () => window.crossMountains();
                 wrap.append(grid, col);
             }
-            col.style.display = townData.chariot ? 'block' : 'none';
+            col.style.display = townData.heard ? 'block' : 'none';
         }
 
         const winScreen = document.createElement('div');
@@ -1905,8 +1933,8 @@ window.takeBagFood = async () => {
                 day: nextDay,
                 event: nextEvent.name,
                 wellRations: hasPump ? 5 : 3,
-                hordeMin: Math.round((8 + nextDay * 4) * nextEvent.hordeMod),
-                hordeMax: Math.round((12 + nextDay * 6) * nextEvent.hordeMod),
+                hordeMin: Math.round((8 + nextDay * 2) * nextEvent.hordeMod),
+                hordeMax: Math.round((12 + nextDay * 3) * nextEvent.hordeMod),
                 lastReportHtml: loicReport + report.join(''),
                 lastReportDay: town.day
             };
@@ -2260,6 +2288,6 @@ window.takeBagFood = async () => {
   }
 });
     </script>
-<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 12</div>
+<div style="position:fixed;bottom:4px;right:6px;font-size:11px;color:#fbbf24;background:#000a;padding:2px 6px;border-radius:4px;z-index:40">Version 15</div>
 </body>
 </html>
